@@ -179,9 +179,11 @@ class InactivityCommands(FireNationCog):
             return
 
         async def run(button_interaction: discord.Interaction) -> None:
-            removed, failed = await inact.remove_members(guild, due, interaction.user, days)
+            removed, failed, no_dm = await inact.remove_members(guild, due, interaction.user, days)
             await inact.audit(self.bot, "Inactive members removed", removed, interaction.user)
-            text = f"✅ Removed **{len(removed)}** inactive member(s)."
+            text = f"✅ Removed **{len(removed)}** inactive member(s) and sent each a DM about how to get back in."
+            if no_dm:
+                text += f"\n\nℹ️ **{len(no_dm)}** couldn't be DMed (DMs closed):\n{_names(no_dm)}"
             if failed:
                 text += "\n\n⚠️ Could not remove:\n" + "\n".join(f"• {m.mention} — {why}" for m, why in failed[:_SHOWN])
             await interaction.edit_original_response(content=text, view=None)

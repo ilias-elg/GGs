@@ -214,21 +214,52 @@ async def due_for_removal(
     return due, skipped
 
 
+def removal_text(guild: discord.Guild, days: int) -> str:
+    return (
+        f"**You were removed from {guild.name} for inactivity**\n\n"
+        f"You went {days}+ days without earning a merit, and the warning you were sent ran out.\n\n"
+        f"If you want to come back, **DM an HR member** and ask to be let back in. Once you're back, stay active "
+        f"and keep earning merits, or you will be removed again."
+    )
+
+
 async def remove_members(
     guild: discord.Guild, members: list[discord.Member], actor: discord.abc.User, days: int
-) -> tuple[list[discord.Member], list[tuple[discord.Member, str]]]:
-    """Kicks each member. Returns (removed, [(member, why not)])."""
-    removed, failed = [], []
+) -> tuple[list[discord.Member], list[tuple[discord.Member, str]], list[discord.Member]]:
+    """
+    Kicks each member. Returns (removed, [(member, why not)], removed_but_no_dm).
+
+    The member is DMed first, because once they leave the server the bot often
+    has no way to reach them. A closed DM never stops the kick, and if the kick
+    itself fails the notice is deleted so nobody is told they were removed when
+    they weren't.
+    """
+    removed, failed, no_dm = [], [], []
+    text = removal_text(guild, days)
     for member in members:
+        notice = None
+        try:
+            notice = await member.send(text)
+        except (discord.Forbidden, discord.HTTPException):
+            pass
         try:
             await guild.kick(member, reason=f"Inactive: no merits gained for {days}+ days (by {actor})")
-            await clear_warnings(guild.id, member.id)
-            removed.append(member)
         except discord.Forbidden:
             failed.append((member, "my role is not above theirs, or I lack Kick Members"))
         except discord.HTTPException as e:
             failed.append((member, str(e)))
-    return removed, failed
+        else:
+            await clear_warnings(guild.id, member.id)
+            removed.append(member)
+            if notice is None:
+                no_dm.append(member)
+            continue
+        if notice is not None:
+            try:
+                await notice.delete()
+            except discord.HTTPException:
+                pass
+    return removed, failed, no_dm
 
 
 # ─── Audit log ────────────────────────────────────────────────────────────────

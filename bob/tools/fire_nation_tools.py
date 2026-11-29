@@ -748,9 +748,12 @@ async def _inactivity(name: str, args: dict, message: discord.Message, bot) -> s
         )
         if not due:
             return "Nobody is due for removal." + notes
-        removed, failed = await inactivity.remove_members(guild, due, actor, days)
+        removed, failed, no_dm = await inactivity.remove_members(guild, due, actor, days)
         await inactivity.audit(bot, "Inactive members removed", removed, actor)
-        text = f"Removed {len(removed)} inactive member(s): {_names(removed)}." + notes
+        text = (
+            f"Removed {len(removed)} inactive member(s): {_names(removed)}. Each was DMed how to get back in "
+            "(DM an HR member)." + (f" Couldn't DM: {_names(no_dm)}." if no_dm else "") + notes
+        )
         if failed:
             text += " Could not remove: " + "; ".join(f"{m} ({why})" for m, why in failed)
         return text
