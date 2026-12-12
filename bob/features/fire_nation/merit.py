@@ -252,6 +252,54 @@ async def record_removal(
         )
 
 
+MAX_ROW_AMOUNT = 999.9  # the ledger column is numeric(4, 1)
+MAX_SET_TOTAL = 10000
+
+
+def assert_can_set(actor_rank: str) -> None:
+    if actor_rank not in ("owner", "second"):
+        raise MeritError("Access Denied — only the Owner or Fire Lord can set merit totals.")
+
+
+def assert_valid_total(total: float) -> None:
+    if total < 0 or total > MAX_SET_TOTAL:
+        raise MeritError(f"The new total must be between 0 and {MAX_SET_TOTAL}.")
+
+
+async def set_member_total(
+    guild_id: int, target: discord.Member, new_total: float, reason: str, actor: discord.abc.User
+) -> tuple[float, float]:
+    """
+    Sets a member's CURRENT total to new_total by recording the difference as
+    ledger row(s), so history and the all-time total stay intact. Returns
+    (old_total, delta). Differences over the column limit are split across rows.
+    """
+    new_total = round(new_total, 1)
+    pool = await get_pool()
+    async with pool.acquire() as db:
+        async with db.transaction():
+            old = await db.fetchval(
+                f"SELECT COALESCE(SUM(amount), 0) FROM merit_awards WHERE member_id = $1 AND {_CURRENT}",
+                str(target.id),
+            )
+            old = round(float(old), 1)
+            delta = round(new_total - old, 1)
+            remaining = abs(delta)
+            sign = 1 if delta > 0 else -1
+            rows = []
+            while remaining > 0:
+                part = min(remaining, MAX_ROW_AMOUNT)
+                rows.append((
+                    str(guild_id), str(target.id), str(target), _numeric(sign * part),
+                    f"Set to {fmt_amount(new_total)}: {reason}", str(actor.id), str(actor),
+                ))
+                remaining = round(remaining - part, 1)
+            if rows:
+                await db.executemany(_INSERT, rows)
+    logger.info(f"Merit total for {target.id} set {old} -> {new_total} by {actor.id}")
+    return old, delta
+
+
 _CURRENT = "reset_at IS NULL"
 
 
@@ -571,6 +619,25 @@ async def audit_removal(
         await channel.send(embed=embed)
     except discord.HTTPException as e:
         logger.error(f"Merit removal audit log send failed: {e}")
+
+
+async def audit_set(
+    bot: discord.Client, target: discord.Member, old: float, new: float, reason: str, actor: discord.abc.User
+) -> None:
+    channel = await _fetch_log_channel(bot)
+    if not channel:
+        return
+    embed = _audit_embed(
+        "Merit total set",
+        f"{_who(target)}\n`{fmt_amount(old)}` → `{fmt_amount(new)}`",
+        config.FIRE_RED,
+    )
+    embed.add_field(name="Reason", value=reason[:1024], inline=False)
+    embed.add_field(name="Authorized by", value=_who(actor), inline=True)
+    try:
+        await channel.send(embed=embed)
+    except discord.HTTPException as e:
+        logger.error(f"Merit set audit log send failed: {e}")
 
 
 async def audit_prune(bot: discord.Client, departed: list[dict]) -> None:
