@@ -148,7 +148,7 @@ class ResetConfirmView(discord.ui.View):
 
 
 class MeritCommands(FireNationCog):
-    """/addmerit, /removemerit, /merits, /leaderboard, /merithistory, /resetdata, plus conclusion cards."""
+    """/addmerit, /removemerit, /setmerit, /merits, /leaderboard, /merithistory, /resetdata, plus conclusion cards."""
 
     async def cog_load(self) -> None:
         self.prune_departed.start()
@@ -425,6 +425,42 @@ class MeritCommands(FireNationCog):
         except merit.MeritError as e:
             logger.warning(f"Merit removal rejected for {actor.id}: {e}")
             await interaction.edit_original_response(content=f"Could not remove merits: {e}")
+
+    # ── /setmerit ────────────────────────────────────────────────────────────
+
+    @app_commands.command(
+        name="setmerit", description="Set a member's current merit total (0 clears it). Owner / Fire Lord only."
+    )
+    @app_commands.guild_only()
+    @app_commands.describe(
+        user="The member whose current merits to set.",
+        total="The new current total — 0 clears it.",
+        reason="Reason for the change.",
+    )
+    async def setmerit(
+        self, interaction: discord.Interaction, user: discord.Member,
+        total: app_commands.Range[float, 0, merit.MAX_SET_TOTAL], reason: app_commands.Range[str, 1, 300],
+    ) -> None:
+        await interaction.response.defer(ephemeral=True)
+        actor = interaction.user
+        try:
+            actor_rank = get_rank(actor)
+            merit.assert_can_set(actor_rank)
+            merit.assert_valid_total(total)
+            merit.assert_not_protected_owner(actor_rank, user.id)
+
+            reason = " ".join(reason.split())
+            if not reason:
+                raise merit.MeritError("A reason is required.")
+            old, _ = await merit.set_member_total(interaction.guild.id, user, total, reason, actor)
+            await merit.audit_set(self.bot, user, old, round(total, 1), reason, actor)
+            await interaction.edit_original_response(content=(
+                f"Set {user}'s current merits from **{merit.fmt_amount(old)}** to "
+                f"**{merit.fmt_amount(total)}** — logged for owners."
+            ))
+        except merit.MeritError as e:
+            logger.warning(f"Merit set rejected for {actor.id}: {e}")
+            await interaction.edit_original_response(content=f"Could not set merits: {e}")
 
     # ── /merits, /leaderboard, /merithistory ─────────────────────────────────
 
