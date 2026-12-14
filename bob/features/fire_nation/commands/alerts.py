@@ -31,6 +31,13 @@ class AlertCommands(FireNationCog):
         text = f"🚨 Alert sent. **{sent}** DM'd once, **{spam}** on repeat (every 2 min, up to 30 min)."
         if failed:
             text += f" {failed} had DMs closed."
+        try:
+            voice = await alerts.voice_announce(self.voice_manager, interaction.guild, interaction.user)
+        except Exception as e:
+            logger.warning(f"Raid voice announcement failed: {e}", exc_info=True)
+            voice = "🔇 Voice announcement failed."
+        if voice:
+            text += f"\n{voice}"
         await interaction.edit_original_response(content=text)
 
     @commands.Cog.listener()

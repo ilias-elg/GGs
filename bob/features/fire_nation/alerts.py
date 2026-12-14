@@ -143,3 +143,31 @@ async def guard_alert(message: discord.Message) -> int:
     view.add_item(discord.ui.Button(label="Go to message", url=message.jump_url))
     results = await asyncio.gather(*(_dm(m, embed=embed, view=view) for m in members))
     return sum(results)
+
+
+RAID_VOICE_LINE = "Raid alert. Raid alert. Everyone, join the raid now."
+
+
+async def voice_announce(vm, guild: discord.Guild, caller: discord.abc.User) -> str:
+    """
+    Speaks the raid call in voice. Uses the channel Bob is already in, else the
+    caller's voice channel, else RAID_ALERT_VOICE_CHANNEL_ID. Returns a short
+    status for the caller, or "" when there was no channel to use.
+    """
+    channel = vm.current_channel(guild)
+    if not channel:
+        channel = getattr(getattr(caller, "voice", None), "channel", None)
+    if not channel and config.RAID_ALERT_VOICE_CHANNEL_ID:
+        channel = guild.get_channel(config.RAID_ALERT_VOICE_CHANNEL_ID)
+    if not isinstance(channel, (discord.VoiceChannel, discord.StageChannel)) or channel.guild.id != guild.id:
+        return ""
+    perms = channel.permissions_for(guild.me)
+    if not (perms.view_channel and perms.connect and perms.speak):
+        return f"🔇 Can't speak in **{channel.name}** (missing permissions)."
+    joined = await vm.join(guild, channel)
+    if "error" in joined:
+        return f"🔇 Couldn't join **{channel.name}**: {joined['error']}"
+    ok, reason = await vm.speak(guild, RAID_VOICE_LINE, cache=True, label="raid alert")
+    if ok:
+        ok, reason = await vm.speak(guild, RAID_VOICE_LINE, cache=True, label="raid alert")
+    return f"🔊 Announced in **{channel.name}**." if ok else f"🔇 Couldn't speak: {reason}"
