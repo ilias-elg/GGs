@@ -78,7 +78,10 @@ async def fetch_feed() -> dict | None:
         # Counted before the request, so a failing site isn't retried any faster.
         _last_fetch_at = time.monotonic()
         try:
-            async with httpx.AsyncClient(timeout=15, headers={"User-Agent": "FireNationArchivist/1.0"}) as client:
+            headers = {"User-Agent": "FireNationArchivist/1.0"}
+            if config.RAID_RESULTS_API_TOKEN:
+                headers["X-Raid-Bot-Token"] = config.RAID_RESULTS_API_TOKEN
+            async with httpx.AsyncClient(timeout=15, headers=headers) as client:
                 res = await client.get(config.RAID_RESULTS_API_URL)
             res.raise_for_status()
             data = res.json()

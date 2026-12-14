@@ -131,6 +131,9 @@ MERIT_CONCLUSION_CHANNEL_IDS: frozenset[int] = _id_set("MERIT_CONCLUSION_CHANNEL
 RAID_RESULTS_API_URL: str = _first_env("RAID_RESULTS_API_URL") if "RAID_RESULTS_API_URL" in os.environ else (
     "https://fire-nation-website.vercel.app/api/raids"
 )
+# Secret the website accepts (X-Raid-Bot-Token header) in place of a same-origin
+# page request, so the bot can read /api/raids. Must match the website's RAID_BOT_TOKEN.
+RAID_RESULTS_API_TOKEN: str = _first_env("RAID_RESULTS_API_TOKEN")
 # The page people open to check a raid; used as the proof link.
 RAID_RESULTS_PAGE_URL: str = _first_env("RAID_RESULTS_PAGE_URL") or "https://fire-nation-website.vercel.app/src/pages/raids"
 # Every request makes the website fetch from its own data source, so the feed
