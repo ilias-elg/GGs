@@ -142,6 +142,8 @@ RAID_RESULTS_PAGE_URL: str = _first_env("RAID_RESULTS_PAGE_URL") or "https://fir
 RAID_RESULTS_POLL_SECONDS: int = int(_first_env("RAID_RESULTS_POLL_SECONDS") or 6 * 3600)
 # Slash commands registered to one guild appear instantly; global ones can
 # take up to an hour.
+# Optional: exact ID of the Guarding channel; otherwise any channel named like "guarding" in the home server is used.
+GUARDING_CHANNEL_ID: int = int(_first_env("GUARDING_CHANNEL_ID") or 0)
 TEST_GUILD_ID: int = int(_first_env("DISCORD_TEST_GUILD_ID") or 0)
 
 # Models to fall back to, in order, when the chat model runs out of its
