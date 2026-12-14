@@ -111,6 +111,7 @@ MERIT_CONCLUSION_CHANNEL_IDS=                # channels whose "... Concluded" po
 # Optional
 MERIT_HOME_GUILD_ID=                         # default: Fire Nation Military
 RAID_RESULTS_API_URL=                        # default: the Fire Nation website's /api/raids; set it empty to turn off
+RAID_RESULTS_API_TOKEN=                      # secret the website's RAID_BOT_TOKEN must match; lets the bot past its /api/raids access check
 RAID_RESULTS_POLL_SECONDS=21600              # safety-net check interval; 0 = none
 DISCORD_HR_ROLE_IDS=                         # extra role IDs that count as HR
 DISCORD_TEST_GUILD_ID=                       # register slash commands to one server instantly

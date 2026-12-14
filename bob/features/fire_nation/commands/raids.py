@@ -92,10 +92,15 @@ class RaidResultsCommands(FireNationCog):
             return
         await interaction.response.defer(ephemeral=True)
         posted = await self._check(f"/raidcheck by {interaction.user}")
-        await interaction.edit_original_response(
-            content=f"Posted **{posted}** new raid card{'' if posted == 1 else 's'} in the owner log channel."
-            if posted else "No new raids on the website."
-        )
+        if posted:
+            content = f"Posted **{posted}** new raid card{'' if posted == 1 else 's'} in the owner log channel."
+        elif website_raids.last_problem:
+            content = f"Couldn't check: {website_raids.last_problem}"
+        else:
+            content = "No new raids on the website."
+            if website_raids.last_summary:
+                content += f"\n{website_raids.last_summary}"
+        await interaction.edit_original_response(content=content)
 
     # ── /robloxlink ──────────────────────────────────────────────────────────
 

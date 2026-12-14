@@ -52,6 +52,11 @@ _last_fetch_at = 0.0
 _last_feed: dict | None = None
 _fetch_lock = asyncio.Lock()
 
+# Why the last fetch gave no results (None when it worked), and what the last
+# successful check saw, so /raidcheck can say more than "nothing new".
+last_problem: str | None = None
+last_summary: str = ""
+
 
 # ─── The feed ─────────────────────────────────────────────────────────────────
 
@@ -62,28 +67,43 @@ async def fetch_feed() -> dict | None:
     stale data. Within MIN_FETCH_INTERVAL_SECONDS of the last request the
     previous results are returned without asking the website again.
     """
-    global _last_fetch_at, _last_feed
+    global _last_fetch_at, _last_feed, last_problem
     if not config.RAID_RESULTS_API_URL:
         return None
     async with _fetch_lock:
         if time.monotonic() - _last_fetch_at < MIN_FETCH_INTERVAL_SECONDS:
-            return _last_feed
+            if last_problem is None:
+                return _last_feed
+            return None  # the last request failed; don't present older results as current
         # Counted before the request, so a failing site isn't retried any faster.
         _last_fetch_at = time.monotonic()
         try:
-            async with httpx.AsyncClient(timeout=15, headers={"User-Agent": "FireNationArchivist/1.0"}) as client:
+            headers = {"User-Agent": "FireNationArchivist/1.0"}
+            if config.RAID_RESULTS_API_TOKEN:
+                headers["X-Raid-Bot-Token"] = config.RAID_RESULTS_API_TOKEN
+            async with httpx.AsyncClient(timeout=15, headers=headers) as client:
                 res = await client.get(config.RAID_RESULTS_API_URL)
             res.raise_for_status()
             data = res.json()
         except (httpx.HTTPError, ValueError) as e:
             logger.warning(f"Raid results feed unavailable: {e}")
+            status = getattr(getattr(e, "response", None), "status_code", None)
+            last_problem = (
+                f"The raid results website answered HTTP {status}."
+                + (" It is refusing the bot's requests." if status in (401, 403) else "")
+                if status else "The raid results website couldn't be reached or returned something unreadable."
+            )
             return None
         if not isinstance(data, dict) or not isinstance(data.get("raids"), list):
             logger.warning("Raid results feed returned something unexpected — skipped.")
+            last_problem = "The raid results website returned an unexpected response."
             return None
         if data.get("stale"):
             # The site couldn't reach its own source and is showing old results.
+            logger.warning("Raid results feed is stale — skipped.")
+            last_problem = "The website is showing stale results (it couldn't reach its own data source), so new raids can't be seen yet."
             return None
+        last_problem = None
         _last_feed = data
         return data
 
@@ -383,9 +403,23 @@ async def check_for_new_raids(bot: discord.Client) -> int:
     return posted
 
 
+def _summarise(raids: list[dict]) -> str:
+    """One line on the newest Fire raid on the site, for /raidcheck."""
+    fire_raids = sorted((r for r in raids if fire_side(r)), key=lambda r: str(r.get("createdAt", "")))
+    if not fire_raids:
+        return f"The website lists {len(raids)} raid(s), none involving Fire."
+    latest = fire_raids[-1]
+    return (
+        f"The website lists {len(raids)} raid(s); the latest Fire raid on it is "
+        f"<t:{_timestamp(latest)}:f> ({_title(latest)})."
+    )
+
+
 async def _offer_new_raids(bot: discord.Client, feed: dict) -> tuple[int, bool]:
     """(cards posted, whether every new raid was dealt with)."""
+    global last_summary
     raids = [r for r in feed["raids"] if isinstance(r, dict) and r.get("id")]
+    last_summary = _summarise(raids)
     seen = await _seen_ids()
     if not seen:
         # First run: the raids already on the site were handled by hand,
@@ -408,6 +442,12 @@ async def _offer_new_raids(bot: discord.Client, feed: dict) -> tuple[int, bool]:
     for raid in sorted((r for r in raids if r["id"] not in seen), key=lambda r: str(r.get("createdAt", ""))):
         if fire_side(raid) and (channel is None or bot.get_guild(config.MERIT_HOME_GUILD_ID) is None):
             complete = False  # can't post or match yet
+            continue
+        if fire_side(raid) and not fire_players(raid, feed):
+            # The site can list a raid before its players are filled in. Don't
+            # mark it handled, or it would never be offered once they appear.
+            logger.info(f"Raid {raid['id']} has no Fire players listed yet — will look again.")
+            complete = False
             continue
         plan = await build_plan(bot, raid, feed) if fire_side(raid) else None
         if plan is not None and (plan.awards or plan.unmatched):
