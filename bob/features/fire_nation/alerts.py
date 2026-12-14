@@ -38,8 +38,10 @@ def _norm(name: str) -> str:
 
 
 def members_with_role(guild: discord.Guild, role_name: str) -> list[discord.Member]:
-    role = next((r for r in guild.roles if _norm(r.name) == role_name), None)
-    return [m for m in role.members if not m.bot] if role else []
+    # "SpamRaidDm" and "SpamRaidDms" both count; so do several roles with that name.
+    roles = [r for r in guild.roles if _norm(r.name) in (role_name, role_name + "s")]
+    found = {m.id: m for r in roles for m in r.members if not m.bot}
+    return list(found.values())
 
 
 def is_guarding_channel(channel: discord.abc.GuildChannel) -> bool:
