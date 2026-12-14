@@ -41,9 +41,9 @@ _WORD_SPLIT = re.compile(r"[\s|\[\](){}/\\,@•·]+")
 # Two people pressing Approve at once must not both get past the duplicate check.
 _approval_lock = asyncio.Lock()
 
-# Website raids pay for turning up, plus a point if Fire won.
+# Website raids pay 1 for turning up, plus 2 more if Fire won (3 in total).
 ATTENDANCE_AMOUNT = 1
-WIN_AMOUNT = 1
+WIN_AMOUNT = 2
 
 # Hard floor between two requests to the website, whatever triggers them:
 # anything asking sooner gets the last results instead.
