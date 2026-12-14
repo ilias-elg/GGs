@@ -84,7 +84,12 @@ async def fetch_feed() -> dict | None:
             data = res.json()
         except (httpx.HTTPError, ValueError) as e:
             logger.warning(f"Raid results feed unavailable: {e}")
-            last_problem = "The raid results website couldn't be reached or returned something unreadable."
+            status = getattr(getattr(e, "response", None), "status_code", None)
+            last_problem = (
+                f"The raid results website answered HTTP {status}."
+                + (" It is refusing the bot's requests." if status in (401, 403) else "")
+                if status else "The raid results website couldn't be reached or returned something unreadable."
+            )
             return None
         if not isinstance(data, dict) or not isinstance(data.get("raids"), list):
             logger.warning("Raid results feed returned something unexpected — skipped.")
