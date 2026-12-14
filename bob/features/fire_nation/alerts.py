@@ -145,29 +145,61 @@ async def guard_alert(message: discord.Message) -> int:
     return sum(results)
 
 
-RAID_VOICE_LINE = "Raid alert. Raid alert. Everyone, join the raid now."
+VOICE_DELAY_SECONDS = 7 * 60
+VOICE_LINE = "RAAAAAAAID ALEEEERT, JOIIN THE SERVER"
+VOICE_DELIVERY = (
+    "Speak as a man with a low, powerful voice. Deliver this line in an angry, furious, "
+    "booming announcement voice, drawing out the long vowels and shouting like a war herald. Read this line:"
+)
+# (server name, voice channel name), in the order they are announced in.
+VOICE_TARGETS = (("[tsb] fire", "general"), (None, "raid"))  # None = the home server
+
+_voice_task: asyncio.Task | None = None
 
 
-async def voice_announce(vm, guild: discord.Guild, caller: discord.abc.User) -> str:
-    """
-    Speaks the raid call in voice. Uses the channel Bob is already in, else the
-    caller's voice channel, else RAID_ALERT_VOICE_CHANNEL_ID. Returns a short
-    status for the caller, or "" when there was no channel to use.
-    """
-    channel = vm.current_channel(guild)
-    if not channel:
-        channel = getattr(getattr(caller, "voice", None), "channel", None)
-    if not channel and config.RAID_ALERT_VOICE_CHANNEL_ID:
-        channel = guild.get_channel(config.RAID_ALERT_VOICE_CHANNEL_ID)
-    if not isinstance(channel, (discord.VoiceChannel, discord.StageChannel)) or channel.guild.id != guild.id:
-        return ""
+def _find_voice_channel(bot, server: str | None, channel: str):
+    guild = bot.get_guild(config.MERIT_HOME_GUILD_ID) if server is None else next(
+        (g for g in bot.guilds if _norm(g.name) == _norm(server)), None
+    )
+    if not guild:
+        return None
+    channels = guild.voice_channels + guild.stage_channels
+    plain = lambda c: re.sub(r"[^a-z0-9]", "", c.name.lower())  # noqa: E731 - drops emoji and separators
+    return next((c for c in channels if plain(c) == channel), None) or next(
+        (c for c in channels if channel in plain(c)), None
+    )
+
+
+async def _announce_in(vm, channel) -> str:
+    guild = channel.guild
     perms = channel.permissions_for(guild.me)
     if not (perms.view_channel and perms.connect and perms.speak):
-        return f"🔇 Can't speak in **{channel.name}** (missing permissions)."
+        return f"missing permissions in {guild.name} / {channel.name}"
     joined = await vm.join(guild, channel)
     if "error" in joined:
-        return f"🔇 Couldn't join **{channel.name}**: {joined['error']}"
-    ok, reason = await vm.speak(guild, RAID_VOICE_LINE, cache=True, label="raid alert")
-    if ok:
-        ok, reason = await vm.speak(guild, RAID_VOICE_LINE, cache=True, label="raid alert")
-    return f"🔊 Announced in **{channel.name}**." if ok else f"🔇 Couldn't speak: {reason}"
+        return f"couldn't join {guild.name} / {channel.name}: {joined['error']}"
+    ok, reason = await vm.speak(guild, VOICE_LINE, cache=True, label="raid alert", delivery=VOICE_DELIVERY)
+    return "" if ok else f"couldn't speak in {guild.name} / {channel.name}: {reason}"
+
+
+async def _voice_run(bot, vm) -> None:
+    await asyncio.sleep(VOICE_DELAY_SECONDS)
+    for server, name in VOICE_TARGETS:
+        channel = _find_voice_channel(bot, server, name)
+        if not channel:
+            logger.warning(f"Raid voice call: no '{name}' voice channel found in {server or 'the home server'}")
+            continue
+        try:
+            problem = await _announce_in(vm, channel)
+        except Exception as e:
+            problem = str(e)
+        if problem:
+            logger.warning(f"Raid voice call: {problem}")
+
+
+def schedule_voice_call(bot, vm) -> None:
+    """7 minutes from now: join [TSB] Fire's general VC and shout the call, then do the same in the raid VC here."""
+    global _voice_task
+    if _voice_task and not _voice_task.done():
+        _voice_task.cancel()
+    _voice_task = asyncio.create_task(_voice_run(bot, vm))
