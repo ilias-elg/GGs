@@ -1,4 +1,5 @@
 """Gemini provider — Google AI Studio's OpenAI-compatible endpoint (what Jarvis used)."""
+import asyncio
 import logging
 import re
 import time
@@ -64,10 +65,14 @@ def _daily_quota_wait(exc: Exception) -> float | None:
 # sit for half a minute.
 REQUEST_TIMEOUT_SECONDS = 20.0
 # How long a model is left alone after it was overloaded or timed out.
-BUSY_COOLDOWN_SECONDS = 30.0
+BUSY_COOLDOWN_SECONDS = 15.0
 # After this long spent on models that failed, no further model is started:
 # five slow models in a row would otherwise keep someone waiting 100 seconds.
 MAX_TOTAL_SECONDS = 45.0
+# When every model comes back overloaded, the whole list is tried again after
+# these pauses (seconds) before the reply is given up on.
+SWEEP_RETRY_DELAYS = (2.0, 5.0)
+MAX_SWEEPS = 3
 
 
 def _short_wait(exc: Exception) -> float:
@@ -124,43 +129,68 @@ class GeminiProvider(OpenAIProvider):
         one is out of quota, rate-limited, overloaded, slow or retired.
         """
         candidates = list(dict.fromkeys([self.model, *self.fallbacks]))
-        now = time.monotonic()
-        ready = [m for m in candidates if _unavailable_until.get(m, 0) <= now]
-        if not ready:
-            # Everything is cooling down. A short cool-down is only a guess
-            # that the model is still busy, so the soonest one is tried
-            # anyway rather than failing the reply outright.
-            soonest = min(candidates, key=lambda m: _unavailable_until.get(m, 0))
-            if _unavailable_until[soonest] - now <= 2 * 60:
-                ready = [soonest]
-
+        started = time.monotonic()
         last_error: Exception | None = None
-        for model in ready:
-            if last_error is not None and time.monotonic() - now > MAX_TOTAL_SECONDS:
+        # Models this request marked busy because of a 5xx or a timeout. These
+        # blips usually clear within seconds, so a retry pass is allowed to try
+        # them again instead of giving up on the first sweep.
+        transient: set[str] = set()
+
+        for sweep in range(MAX_SWEEPS):
+            now = time.monotonic()
+            ready = [m for m in candidates if _unavailable_until.get(m, 0) <= now]
+            if not ready:
+                # Everything is cooling down. A short cool-down is only a guess
+                # that the model is still busy, so the soonest one is tried
+                # anyway rather than failing the reply outright.
+                soonest = min(candidates, key=lambda m: _unavailable_until.get(m, 0))
+                if _unavailable_until[soonest] - now <= 2 * 60:
+                    ready = [soonest]
+
+            for model in ready:
+                if last_error is not None and time.monotonic() - started > MAX_TOTAL_SECONDS:
+                    break
+                try:
+                    return await self._complete(model, messages, tools, tool_choice, temperature, max_tokens)
+                except _DailyQuota as exc:
+                    _unavailable_until[model] = time.monotonic() + exc.wait_seconds
+                    logger.warning(
+                        f"Gemini model {model} is out of daily quota for {exc.wait_seconds / 3600:.1f}h; trying the next model."
+                    )
+                except Exception as exc:
+                    status = getattr(exc, "status_code", None)
+                    is_transient = False
+                    if status == 404:
+                        # Retired or not available to this key.
+                        cooldown, why = 24 * 3600, "is not available"
+                    elif status == 429:
+                        cooldown, why = _short_wait(exc), "is rate-limited"
+                    elif status in {500, 502, 503, 504}:
+                        cooldown, why, is_transient = BUSY_COOLDOWN_SECONDS, f"is overloaded (HTTP {status})", True
+                    elif isinstance(exc, (APITimeoutError, APIConnectionError)):
+                        cooldown, why, is_transient = BUSY_COOLDOWN_SECONDS, "did not answer in time", True
+                    else:
+                        raise
+                    _unavailable_until[model] = time.monotonic() + cooldown
+                    if is_transient:
+                        transient.add(model)
+                    last_error = exc
+                    logger.warning(f"Gemini model {model} {why}; trying the next model.")
+
+            # Every model that was tried just failed. If that was overload (not
+            # quota), wait a moment and sweep again: 503s tend to clear in seconds.
+            delay = SWEEP_RETRY_DELAYS[min(sweep, len(SWEEP_RETRY_DELAYS) - 1)]
+            if (
+                sweep + 1 >= MAX_SWEEPS
+                or not transient
+                or time.monotonic() - started + delay > MAX_TOTAL_SECONDS
+            ):
                 break
-            try:
-                return await self._complete(model, messages, tools, tool_choice, temperature, max_tokens)
-            except _DailyQuota as exc:
-                _unavailable_until[model] = time.monotonic() + exc.wait_seconds
-                logger.warning(
-                    f"Gemini model {model} is out of daily quota for {exc.wait_seconds / 3600:.1f}h; trying the next model."
-                )
-            except Exception as exc:
-                status = getattr(exc, "status_code", None)
-                if status == 404:
-                    # Retired or not available to this key.
-                    cooldown, why = 24 * 3600, "is not available"
-                elif status == 429:
-                    cooldown, why = _short_wait(exc), "is rate-limited"
-                elif status in {500, 502, 503, 504}:
-                    cooldown, why = BUSY_COOLDOWN_SECONDS, f"is overloaded (HTTP {status})"
-                elif isinstance(exc, (APITimeoutError, APIConnectionError)):
-                    cooldown, why = BUSY_COOLDOWN_SECONDS, "did not answer in time"
-                else:
-                    raise
-                _unavailable_until[model] = time.monotonic() + cooldown
-                last_error = exc
-                logger.warning(f"Gemini model {model} {why}; trying the next model.")
+            logger.info(f"Every Gemini model was busy; trying again in {delay:.0f}s.")
+            await asyncio.sleep(delay)
+            for model in transient:
+                _unavailable_until.pop(model, None)
+            transient.clear()
 
         waits = [until - time.monotonic() for m, until in _unavailable_until.items() if m in candidates]
         if last_error is not None and (not waits or min(waits) <= 2 * 60):
