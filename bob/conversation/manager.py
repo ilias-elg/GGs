@@ -30,7 +30,7 @@ from bob.ai.base import AIProvider, AIResponse, ToolCall
 from bob.ai.gemini_provider import AIBusy, AIQuotaExhausted
 from bob.conversation import memory as mem
 from bob.conversation.context import build_context
-from bob.features.fire_nation import chat_switch
+from bob.features.fire_nation import chat_switch, roast
 from bob.owner_alerts import report_error
 from bob.tools.command_tools import rank_denied
 from bob.tools import get_tools_for_context, execute_tool
@@ -329,6 +329,9 @@ class ConversationManager:
                     reply = await roast.write_heckle_reply(self.ai, message)
                 if not reply or mem.ended_since(channel_id, started) or not chat_switch.is_enabled():
                     return False
+                reply = roast.one_voice(
+                    reply, message.author.display_name, {h.get("username") for h in mem.get_history(channel_id)}
+                ) or reply
                 await message.reply(reply)
                 roast.mark_answered(message)
                 mem.add_to_history(channel_id, "assistant", reply)
@@ -522,6 +525,10 @@ class ConversationManager:
                     answer = (retry.content or "").strip() or _NO_ANSWER_REPLY
                     if stood_down():
                         return
+
+                answer = roast.one_voice(
+                    answer, message.author.display_name, {h.get("username") for h in mem.get_history(channel_id)}
+                ) if answer else answer
 
                 # ── Send response ────────────────────────────────────────────
                 if answer.strip():
