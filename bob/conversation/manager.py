@@ -30,6 +30,7 @@ from bob.ai.base import AIProvider, AIResponse, ToolCall
 from bob.ai.gemini_provider import AIBusy, AIQuotaExhausted
 from bob.conversation import memory as mem
 from bob.conversation.context import build_context
+from bob.features.fire_nation import chat_switch
 from bob.owner_alerts import report_error
 from bob.tools import get_tools_for_context, execute_tool
 
@@ -320,11 +321,11 @@ class ConversationManager:
         self._replies[channel_id].add(task)
         try:
             async with self._locks[channel_id]:
-                if mem.ended_since(channel_id, started) or not roast.can_answer(message):
+                if mem.ended_since(channel_id, started) or not chat_switch.is_enabled() or not roast.can_answer(message):
                     return False
                 async with message.channel.typing():
                     reply = await roast.write_heckle_reply(self.ai, message)
-                if not reply or mem.ended_since(channel_id, started):
+                if not reply or mem.ended_since(channel_id, started) or not chat_switch.is_enabled():
                     return False
                 await message.reply(reply)
                 roast.mark_answered(message)
@@ -360,7 +361,7 @@ class ConversationManager:
         started = time.time()
         async with self._locks[channel_id]:
             # Dismissed while this message was waiting its turn.
-            if mem.ended_since(channel_id, started):
+            if mem.ended_since(channel_id, started) or not chat_switch.is_enabled():
                 return
             key = (channel_id, message.author.id)
             pending = self._pending_confirmations.get(key)
@@ -390,7 +391,7 @@ class ConversationManager:
 
         def stood_down() -> bool:
             # "Dismissed" arrived while this reply was being worked on.
-            return mem.ended_since(channel_id, started)
+            return mem.ended_since(channel_id, started) or not chat_switch.is_enabled()
         user_id = message.author.id
         username = message.author.display_name
         guild_id = message.guild.id if message.guild else None
