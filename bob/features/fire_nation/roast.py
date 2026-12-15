@@ -165,6 +165,30 @@ def _transcript(channel_id: int, limit: int = 8) -> str:
     return "\n".join(lines)
 
 
+def one_voice(text: str, own_name: str, names: set[str]) -> str:
+    """
+    A reply is for the one person it answers. Drops paragraphs that start with
+    someone else's "Name:" (the model answering a whole chat at once) and
+    strips the asker's own "Name:" prefix.
+    """
+    own = own_name.strip().lower()
+    others = {n.strip().lower() for n in names if n and n.strip()} - {own}
+    kept: list[str] = []
+    for para in re.split(r"\n\s*\n", text.strip()):
+        head = re.match(r"^\W*([^:\n]{1,32}):\s*", para)
+        who = head.group(1).strip().lower() if head else ""
+        if head and who in others:
+            continue
+        if head and who == own:
+            para = para[head.end():]
+        if para.strip():
+            kept.append(para.strip())
+    if kept:
+        return "\n\n".join(kept)
+    # Everything was addressed to others: keep the first line, de-prefixed.
+    return re.sub(r"^\W*[^:\n]{1,32}:\s*", "", text.strip(), count=1)
+
+
 def clean_reply(text: str | None) -> str | None:
     """Trims what the model wrote down to something safe to post; None when nothing usable is left."""
     if not text:

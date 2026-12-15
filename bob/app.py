@@ -208,6 +208,41 @@ def _is_dismissal(content: str) -> bool:
     return 0 < len(words) <= 6 and bool(_DISMISSAL.search(content))
 
 
+_PINGED_ANSWERED: set[int] = set()
+
+
+async def _answer_pinged_message(message: discord.Message, content: str) -> bool:
+    """True when `message` pinged him on someone else's message and that message got its answer."""
+    from bob.features.fire_nation.ranks import has_access
+
+    if not message.reference or not bot.user:
+        return False
+    pinged = bot.user in message.mentions or bool(_CALLED.search(message.content.lower()))
+    if not pinged:
+        return False
+    ref = message.reference.resolved
+    if not isinstance(ref, discord.Message):
+        try:
+            ref = await message.channel.fetch_message(message.reference.message_id)
+        except discord.HTTPException:
+            return False
+    if ref.author.bot or ref.author.id == message.author.id or has_access(ref.author):
+        return False  # his own messages and people he talks to take the normal route
+    if ref.id in _PINGED_ANSWERED:
+        return True
+    _PINGED_ANSWERED.add(ref.id)
+    if len(_PINGED_ANSWERED) > 500:
+        _PINGED_ANSWERED.clear()
+    target = (ref.content or "").strip() or "[no text]"
+    framed = (
+        f"{message.author.display_name} (someone you talk to) pinged you on this message and said: "
+        f"\"{content or 'answer this'}\". Answer {ref.author.display_name}'s message below, in reply to "
+        f"{ref.author.display_name}, following any instruction {message.author.display_name} gave.\n{target}"
+    )
+    await get_manager().handle(ref, framed)
+    return True
+
+
 # ── Events ────────────────────────────────────────────────────────────────────
 
 @bot.event
@@ -262,6 +297,11 @@ async def on_message(message: discord.Message):
             else:
                 roast.note_provocation(message)
         await bot.process_commands(message)
+        return
+
+    # Someone he talks to replies to a message from someone he doesn't talk to
+    # and pings him on it: he answers that message, as a reply to it.
+    if message.guild and await _answer_pinged_message(message, content):
         return
 
     addressed = _is_addressed_to_bob(message)
