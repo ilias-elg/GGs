@@ -137,3 +137,8 @@ BOT_DATA_DIR=                                # default: ./data
 ```
 
 Runtime state lives in `data/`: `roblox_monitor.db` (chat history and memories; the name is historical — moved here automatically from the project folder by older versions), `bot-access.txt` (one user ID per line), `standing-orders.json`, `voice-greetings.json`, `knowledge-additions.txt` and cached voice clips. Optional artwork goes in `assets/`: `avatar-online.gif|png`, `avatar-offline.png` (shown while asleep or shut down) and `banner.gif|png`.
+
+## Talking instead of typing
+Every slash command also works in chat (`set_merit`, `get_leaderboard`, `raid_alert`, `chat_switch`, `create_rank_role`, `add_knowledge`, `reload_knowledge`, `cleanup_messages`, `run_diagnostics`, `voice_say`, `voice_status`, voice greetings, Roblox links, plus the tools that already existed). Same rank rules; risky ones (`set_merit`, `raid_alert`, `cleanup_messages`, `create_rank_role`) ask for a "yes" first, and someone who isn't allowed is refused without being asked.
+
+Tests: `python tests/e2e_tools.py` runs the real conversation loop and tool dispatch with fake Discord and a scripted model (52 cases). Run `E2E_LIVE=1 python tests/e2e_tools.py` on the panel's Shell with the real keys set to check that the real Gemini/Groq picks the right tool for each phrase.
