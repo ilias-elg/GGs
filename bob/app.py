@@ -245,11 +245,12 @@ async def on_message(message: discord.Message):
     # Bob only converses with the Owner, the Fire Lord and anyone on the
     # standing-access list. Everyone else still has the slash commands.
     from bob.features.fire_nation.ranks import has_access
-    from bob.features.fire_nation import raid_roast, roast
+    from bob.features.fire_nation import chat_switch, raid_roast, roast
 
     if message.guild:
         raid_roast.note_message(message.channel.id)
-    if sleep_state == "asleep":
+    # Asleep, or switched off with /chat off: no conversation at all.
+    if sleep_state == "asleep" or not chat_switch.is_enabled():
         await bot.process_commands(message)
         return
     if not has_access(message.author):
