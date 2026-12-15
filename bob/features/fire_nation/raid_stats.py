@@ -71,7 +71,7 @@ def player_report(feed: dict, names: list[str]) -> str:
         if c and c.raids:
             head += (
                 f", K/D {c.kd:.2f}, {c.wins}W-{c.losses}L, top of the raid {c.mvps} time(s), average finish in the "
-                f"{round(c.avg_pct * 100)}th percentile (0 = best, 100 = worst); {standing(shown, table)}"
+                f"{round(c.avg_pct * 100)}th percentile (a LOWER percentile is BETTER: 0 = best, 100 = worst); {standing(shown, table)}"
             )
         recent = "\n".join("  - " + _line_text(r, l) for r, l in entries[:RECENT_RAIDS])
         blocks.append(f"{head}\nLatest raids:\n{recent}")

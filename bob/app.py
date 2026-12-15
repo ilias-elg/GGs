@@ -170,7 +170,7 @@ def _clean_content(message: discord.Message) -> str:
 _DISMISSAL = re.compile(
     rf"^((ok(ay)?|please|{_NAME})[, ]+)*(stop|quit)\b"
     r"|\b(shut up|be quiet|go away|leave me alone|end (the )?conversation|never ?mind)\b"
-    r"|\bthank(s| you)\b|\bthat'?(s|ll be) all\b|\bthat'?s enough\b|\bgood ?bye\b|\bbye\b"
+    r"|\bthank(s| you)\b|\bthat'?(s|ll be) all\b|\bthat'?s enough\b|\bgood ?bye\b|(^|[,.!]\s*)bye\b|\bbye[.! ]*$"
     r"|\byou'?re free\b|\ball good\b",
     re.IGNORECASE,
 )
