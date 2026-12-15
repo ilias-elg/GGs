@@ -110,6 +110,23 @@ MERIT_SCHEMAS: list[dict] = [
     {
         "type": "function",
         "function": {
+            "name": "get_raid_stats",
+            "description": (
+                "Reads the Fire Nation website's raid history (every recorded raid) and reports how a player has done: "
+                "raids played, K/D, wins and losses, finish position, how they rank among Fire's fighters, and their "
+                "latest raids. Use it for ANY question about how someone performs or has performed in raids, who the "
+                "best or worst fighters are, or how the last raid went. Give the Discord name or the exact Roblox "
+                "username; leave it empty for the overall best/worst fighters and the latest raid. Never say there are "
+                "no raid results without calling this first."
+            ),
+            "parameters": {"type": "object", "properties": {
+                "player": {"type": "string", "description": "Discord name, mention or Roblox username. Empty for an overview."},
+            }},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
             "name": "get_merit_history",
             "description": "Returns a member's 10 most recent merit awards with proof links. HR and above only.",
             "parameters": {"type": "object", "properties": {"username": {"type": "string"}}},
@@ -397,11 +414,20 @@ _ACCESS_INTENT = re.compile(
 )
 
 
+_RAID_STATS_INTENT = re.compile(
+    r"\b(raids?|raiding|k/?d|kills?|deaths?|stats?|performance|performing|perform|fighter|fighting|score|doing|"
+    r"best|worst|good|bad|carry|carries|dogshit|trash|mvp|leaderboard)\b",
+    re.IGNORECASE,
+)
+
+
 def get_fire_nation_schemas(text: str, member, offer_all: bool = False) -> list[dict]:
     rank = RANK_ORDER[get_rank(member)] if member else 0
     schemas = [s for s in MERIT_SCHEMAS if s["function"]["name"] == "get_merits"]
     if offer_all or _MERIT_INTENT.search(text):
         schemas = list(MERIT_SCHEMAS)
+    if offer_all or (_RAID_STATS_INTENT.search(text) and "raid" in text.lower()) or "raid stats" in text.lower():
+        schemas += [x for x in MERIT_SCHEMAS if x["function"]["name"] == "get_raid_stats" and x not in schemas]
     if rank >= _ORDER_MIN_RANK and (
         offer_all or orders.ORDER_INTENT.search(text) or orders.ORDER_LIST_INTENT.search(text)
     ):
@@ -666,6 +692,20 @@ def _int(args: dict, key: str, default: int, low: int, high: int) -> int:
     return max(low, min(high, value))
 
 
+async def _get_raid_stats(args: dict, message: discord.Message) -> str:
+    from bob.features.fire_nation import raid_stats
+
+    query = str(args.get("player", "") or "").strip()
+    roblox_names: list[str] = []
+    if query:
+        member = find_member(message.guild, query)
+        if isinstance(member, discord.Member):
+            links = await website_raids.get_links()
+            roblox_names = [n for n, member_id in links.items() if member_id == member.id]
+            roblox_names += [w for w in (member.nick, member.global_name, member.name) if w]
+    return await raid_stats.report_for(query, roblox_names)
+
+
 async def _check_raid_results(bot, actor_rank: str) -> str:
     merit.assert_can_award(actor_rank, "raid")
     if not config.RAID_RESULTS_API_URL:
@@ -877,6 +917,8 @@ async def execute_fire_nation_tool(name: str, args: dict, ctx: dict) -> dict:
             text = await _get_merit_history(args, message, actor_rank)
         elif name == "verify_recent_merit_actions":
             text = await _verify_recent(args, message, actor_rank)
+        elif name == "get_raid_stats":
+            text = await _get_raid_stats(args, message)
         elif name == "check_raid_results":
             text = await _check_raid_results(ctx["bot"], actor_rank)
         elif name == "link_roblox_name":
