@@ -73,13 +73,6 @@ async def setup_hook():
     from bob.conversation.memory import ensure_memory_tables
     await ensure_memory_tables()
 
-    # Load Roblox monitor extension
-    try:
-        await bot.load_extension("bob.features.roblox_monitor")
-        logger.info("Roblox monitor loaded")
-    except Exception as e:
-        logger.error(f"Failed to load roblox_monitor: {e}")
-
     # Merits, ranks, knowledge base, standing orders, voice lines, diagnostics
     try:
         await bot.load_extension("bob.features.fire_nation")
@@ -223,23 +216,6 @@ async def on_ready():
     print(f"   Provider: {config.AI_PROVIDER} | Model: {config.get_model()}")
     print(f"   Guilds: {len(bot.guilds)}")
     logger.info(f"Bot ready. Provider={config.AI_PROVIDER}, model={config.get_model()}")
-
-
-@bot.command(name="dashboard")
-async def dashboard_cmd(ctx):
-    """Sends the live Roblox dashboard instantly, bypassing the AI."""
-    from bob.features.roblox_monitor.dashboard import build_dashboard_embed
-    from bob.features.roblox_monitor.db import DB_PATH
-    import aiosqlite
-    
-    embed = await build_dashboard_embed()
-    msg = await ctx.send(embed=embed)
-    
-    # Save to db so monitor.py can auto-update it
-    async with aiosqlite.connect(DB_PATH) as db:
-        await db.execute("INSERT OR REPLACE INTO bot_status (key, value) VALUES ('live_dash_channel', ?)", (str(msg.channel.id),))
-        await db.execute("INSERT OR REPLACE INTO bot_status (key, value) VALUES ('live_dash_msg', ?)", (str(msg.id),))
-        await db.commit()
 
 
 @bot.event

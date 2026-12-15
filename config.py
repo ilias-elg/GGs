@@ -197,10 +197,6 @@ AVATAR_URLS: list[str] = [
     if url.strip()
 ]
 
-# ─── Roblox Monitor (passed through to keep roblox_monitor self-contained) ───
-ALERTS_CHANNEL_ID: str = os.getenv("ALERTS_CHANNEL_ID", "")
-ALERT_USER_ID: str = os.getenv("ALERT_USER_ID", "")
-
 # ─── Default models per provider ──────────────────────────────────────────────
 _PROVIDER_DEFAULTS: dict[str, str] = {
     "groq": "groq/compound",

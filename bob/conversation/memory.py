@@ -10,11 +10,15 @@ All async DB operations use aiosqlite for non-blocking I/O.
 import time
 import re
 import asyncio
+import logging
+import sqlite3
 import aiosqlite
 from collections import defaultdict, deque
 
 import config
-from bob.features.roblox_monitor.db import DB_PATH
+from bob.conversation.db import DB_PATH
+
+logger = logging.getLogger("discord")
 
 # ---------------------------------------------------------------------------
 # In-memory short-term history (channel_id → deque of message dicts)
@@ -124,7 +128,7 @@ def get_history_for_prompt(channel_id: int) -> list[dict]:
 
 async def _persist_history_entry(channel_id: int, entry: dict) -> None:
     try:
-        async with aiosqlite.connect(DB_PATH) as db:
+        async with aiosqlite.connect(DB_PATH, timeout=30) as db:
             await db.execute(
                 "INSERT INTO conversation_messages "
                 "(channel_id, role, content, username, user_id, created_at) VALUES (?, ?, ?, ?, ?, ?)",
@@ -141,7 +145,7 @@ async def load_channel_history(channel_id: int) -> None:
     if channel_id in _loaded_channels:
         return
     try:
-        async with aiosqlite.connect(DB_PATH) as db:
+        async with aiosqlite.connect(DB_PATH, timeout=30) as db:
             async with db.execute(
                 "SELECT role, content, username, user_id, created_at "
                 "FROM conversation_messages WHERE channel_id = ? "
@@ -177,7 +181,7 @@ async def load_channel_history(channel_id: int) -> None:
 
 async def ensure_memory_tables() -> None:
     """Called once at startup to create/migrate memory tables."""
-    async with aiosqlite.connect(DB_PATH) as db:
+    async with aiosqlite.connect(DB_PATH, timeout=30) as db:
         # User memories
         await db.execute("""
             CREATE TABLE IF NOT EXISTS user_memories (
@@ -258,7 +262,7 @@ async def get_user_memories(
     Retrieve relevant user memories.
     If query_text is provided, score memories by keyword overlap.
     """
-    async with aiosqlite.connect(DB_PATH) as db:
+    async with aiosqlite.connect(DB_PATH, timeout=30) as db:
         keywords = _extract_keywords(query_text) if query_text else []
 
         if keywords:
@@ -290,11 +294,15 @@ async def get_user_memories(
         if top:
             now = int(time.time())
             ids = [row[1] for row in top]
-            await db.executemany(
-                "UPDATE user_memories SET last_used_at = ? WHERE id = ?",
-                [(now, mid) for mid in ids],
-            )
-            await db.commit()
+            try:
+                await db.executemany(
+                    "UPDATE user_memories SET last_used_at = ? WHERE id = ?",
+                    [(now, mid) for mid in ids],
+                )
+                await db.commit()
+            except sqlite3.OperationalError as e:
+                # Only a "last used" timestamp: a busy database must not break the reply.
+                logger.debug(f"Memory usage stamp skipped: {e}")
 
         return [row[2] for row in top]
 
@@ -302,7 +310,7 @@ async def get_user_memories(
 async def save_user_memory(user_id: int, content: str, importance: int = 5) -> None:
     """Persist a new user memory, skipping exact duplicates."""
     now = int(time.time())
-    async with aiosqlite.connect(DB_PATH) as db:
+    async with aiosqlite.connect(DB_PATH, timeout=30) as db:
         async with db.execute(
             "SELECT id FROM user_memories WHERE user_id = ? AND content = ?",
             (user_id, content),
@@ -327,7 +335,7 @@ async def get_server_memories(
     guild_id: int, query_text: str = "", limit: int = 5
 ) -> list[str]:
     """Retrieve relevant server-scoped memories."""
-    async with aiosqlite.connect(DB_PATH) as db:
+    async with aiosqlite.connect(DB_PATH, timeout=30) as db:
         keywords = _extract_keywords(query_text) if query_text else []
 
         if keywords:
@@ -358,11 +366,14 @@ async def get_server_memories(
 
         if top:
             now = int(time.time())
-            await db.executemany(
-                "UPDATE server_memories SET last_used_at = ? WHERE id = ?",
-                [(now, row[1]) for row in top],
-            )
-            await db.commit()
+            try:
+                await db.executemany(
+                    "UPDATE server_memories SET last_used_at = ? WHERE id = ?",
+                    [(now, row[1]) for row in top],
+                )
+                await db.commit()
+            except sqlite3.OperationalError as e:
+                logger.debug(f"Memory usage stamp skipped: {e}")
 
         return [row[2] for row in top]
 
@@ -370,7 +381,7 @@ async def get_server_memories(
 async def save_server_memory(guild_id: int, content: str, importance: int = 5) -> None:
     """Persist a server-scoped memory."""
     now = int(time.time())
-    async with aiosqlite.connect(DB_PATH) as db:
+    async with aiosqlite.connect(DB_PATH, timeout=30) as db:
         async with db.execute(
             "SELECT id FROM server_memories WHERE guild_id = ? AND content = ?",
             (guild_id, content),
@@ -391,7 +402,7 @@ async def save_server_memory(guild_id: int, content: str, importance: int = 5) -
 
 
 async def get_channel_summary(channel_id: int) -> str | None:
-    async with aiosqlite.connect(DB_PATH) as db:
+    async with aiosqlite.connect(DB_PATH, timeout=30) as db:
         async with db.execute(
             "SELECT summary FROM channel_summaries WHERE channel_id = ?", (channel_id,)
         ) as cur:
@@ -401,7 +412,7 @@ async def get_channel_summary(channel_id: int) -> str | None:
 
 async def save_channel_summary(channel_id: int, summary: str) -> None:
     now = int(time.time())
-    async with aiosqlite.connect(DB_PATH) as db:
+    async with aiosqlite.connect(DB_PATH, timeout=30) as db:
         await db.execute(
             "INSERT OR REPLACE INTO channel_summaries (channel_id, summary, updated_at) "
             "VALUES (?, ?, ?)",
