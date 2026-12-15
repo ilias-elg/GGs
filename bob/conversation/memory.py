@@ -16,7 +16,7 @@ import aiosqlite
 from collections import defaultdict, deque
 
 import config
-from bob.features.roblox_monitor.db import DB_PATH
+from bob.conversation.db import DB_PATH
 
 logger = logging.getLogger("discord")
 

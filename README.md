@@ -4,7 +4,7 @@ The Grand Archivist is a conversational Discord agent for the Fire Nation with:
 
 - natural follow-up conversations for 20 minutes after he is addressed;
 - short-term channel context plus persistent user/server memories;
-- live Roblox monitoring, web search, webpage reading, vision, voice, and Discord tools;
+- Roblox profile lookups, web search, webpage reading, vision, voice, and Discord tools;
 - an automatic and manual merit system with current and all-time leaderboards;
 - safe deterministic tools for calculations and current time;
 - confirmation-gated Discord mutations and optional local workspace tasks.
@@ -27,7 +27,6 @@ bob/
   features/
     fire_nation/     merits, conclusions, ranks, knowledge base, standing orders, voice, tone, diagnostics
       commands/      slash commands, one cog per area: merits.py, admin.py, voice.py
-    roblox_monitor/  Roblox group tracking and the live dashboard
 docs/              reference material (damage calculator spreadsheet)
 data/              runtime state and the local database, created on first run — not in git
 ```
@@ -133,4 +132,4 @@ AVATAR_URLS=                                 # image URLs to rotate the avatar t
 BOT_DATA_DIR=                                # default: ./data
 ```
 
-Runtime state lives in `data/`: `roblox_monitor.db` (Roblox scans, chat history, memories — moved here automatically from the project folder by older versions), `bot-access.txt` (one user ID per line), `standing-orders.json`, `voice-greetings.json`, `knowledge-additions.txt` and cached voice clips. Optional artwork goes in `assets/`: `avatar-online.gif|png`, `avatar-offline.png` (shown while asleep or shut down) and `banner.gif|png`.
+Runtime state lives in `data/`: `roblox_monitor.db` (chat history and memories; the name is historical — moved here automatically from the project folder by older versions), `bot-access.txt` (one user ID per line), `standing-orders.json`, `voice-greetings.json`, `knowledge-additions.txt` and cached voice clips. Optional artwork goes in `assets/`: `avatar-online.gif|png`, `avatar-offline.png` (shown while asleep or shut down) and `banner.gif|png`.
