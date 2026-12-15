@@ -34,10 +34,9 @@ class AIQuotaExhausted(Exception):
 
 
 class AIBusy(Exception):
-    """Every model was busy or slow just now. `user_message` is safe to show in chat."""
+    """Every model was busy or slow just now. Never shown in chat: only the Owner is told, privately."""
 
     status_code = 503
-    user_message = "Google's AI is overloaded right now and none of my models answered. Try again in a minute."
 
 
 class _DailyQuota(Exception):

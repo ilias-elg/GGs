@@ -27,7 +27,7 @@ import discord
 
 import config
 from bob.ai.base import AIProvider, AIResponse, ToolCall
-from bob.ai.gemini_provider import AIQuotaExhausted
+from bob.ai.gemini_provider import AIBusy, AIQuotaExhausted
 from bob.conversation import memory as mem
 from bob.conversation.context import build_context
 from bob.owner_alerts import report_error
@@ -509,7 +509,8 @@ class ConversationManager:
                 # The Owner gets what went wrong privately; the channel only
                 # gets a line saying to ask again, never the error itself.
                 await report_error(self.bot, e, what="replying in chat", message=message)
-                if not stood_down():
+                # An overloaded AI is said nowhere public, ever: the Owner's DM above is the only notice.
+                if not stood_down() and not isinstance(e, AIBusy):
                     try:
                         await message.reply(
                             _OUT_OF_QUOTA_REPLY if isinstance(e, AIQuotaExhausted)
