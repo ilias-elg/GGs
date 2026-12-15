@@ -21,6 +21,9 @@ GROQ_API_KEY: str = os.getenv("GROQ_API_KEY", "")
 # With AI_PROVIDER=gemini, a GROQ_API_KEY also turns on an automatic backup: when
 # every Gemini model is overloaded or out of quota, the reply is written by this
 # Groq model instead of not being written at all.
+# Test switch: AI_FORCE_BACKUP=true makes Groq answer every message (Gemini is
+# only used if Groq fails), to compare the two. Leave it off normally.
+AI_FORCE_BACKUP: bool = os.getenv("AI_FORCE_BACKUP", "false").lower() == "true"
 GROQ_BACKUP_MODEL: str = os.getenv("GROQ_BACKUP_MODEL", "llama-3.3-70b-versatile")
 OPENAI_API_KEY: str = os.getenv("OPENAI_API_KEY", "")
 ANTHROPIC_API_KEY: str = os.getenv("ANTHROPIC_API_KEY", "")

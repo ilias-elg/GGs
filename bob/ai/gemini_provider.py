@@ -81,6 +81,16 @@ def _short_wait(exc: Exception) -> float:
     return min(max(float(delay.group(1)), 5.0), 60.0) if delay else BUSY_COOLDOWN_SECONDS
 
 
+# Added to the system prompt when Groq writes the reply, so it sounds and acts like the usual bot.
+BACKUP_STYLE_NOTE = (
+    "## Important\n"
+    "Everything above applies exactly as written. Answer exactly the way the same assistant would: same personality, "
+    "same tone, same length and formatting, same rules. Never mention which model or service is writing this. "
+    "Call tools only through the tool-call interface, never by writing a call out as text, and never invent a tool "
+    "result: if no tool was run, do not claim anything was done."
+)
+
+
 class GeminiProvider(OpenAIProvider):
     def __init__(self) -> None:
         self.client = AsyncOpenAI(
@@ -129,6 +139,11 @@ class GeminiProvider(OpenAIProvider):
         Chat on the configured model, moving straight down the fallbacks when
         one is out of quota, rate-limited, overloaded, slow or retired.
         """
+        if config.AI_FORCE_BACKUP and config.GROQ_API_KEY:
+            # Test switch: Groq answers everything, so its replies can be compared with Gemini's.
+            forced = await self._backup_chat(messages, tools, tool_choice, temperature, max_tokens)
+            if forced is not None:
+                return forced
         candidates = list(dict.fromkeys([self.model, *self.fallbacks]))
         started = time.monotonic()
         last_error: Exception | None = None
@@ -220,8 +235,17 @@ class GeminiProvider(OpenAIProvider):
             for m in messages:
                 if m.get("tool_calls"):
                     m = {**m, "tool_calls": [{k: v for k, v in tc.items() if k != "extra_content"} for tc in m["tool_calls"]]}
+                if m.get("role") == "system":
+                    m = {**m, "content": f"{m['content']}\n\n{BACKUP_STYLE_NOTE}"}
                 clean.append(m)
-            response = await self._backup.chat(clean, tools, tool_choice, temperature, max_tokens)
+            try:
+                response = await self._backup.chat(clean, tools, tool_choice, temperature, max_tokens)
+            except Exception as exc:
+                # Llama sometimes writes a tool call it can't format; asking again usually fixes it.
+                if getattr(exc, "status_code", None) == 400 and tools:
+                    response = await self._backup.chat(clean, tools, tool_choice, temperature, max_tokens)
+                else:
+                    raise
             logger.warning(f"Gemini had nothing to give; answered with Groq ({config.GROQ_BACKUP_MODEL}).")
             return response
         except Exception as exc:
