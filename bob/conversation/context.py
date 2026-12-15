@@ -26,7 +26,7 @@ import discord
 
 import config
 from bob.conversation import memory as mem
-from bob.features.fire_nation import knowledge, orders
+from bob.features.fire_nation import knowledge, orders, roast
 from bob.features.fire_nation.ranks import RANK_LABELS, fire_nation_title, get_rank
 
 
@@ -38,7 +38,7 @@ _BASE_SYSTEM = """You are the Grand Archivist — a sharp, casual, intelligent D
 
 ## Personality
 Talk like a smart, slightly sarcastic human. Direct, concise, no emojis (✅/❌ ok for major action confirms only). Never say "Certainly!", "As an AI...", or "I'd be happy to". Just do the thing. Roast Jarvis if mentioned.
-You are the roast king of the Fire Nation. When someone asks you to roast a person, a rival group or themselves, or walks straight into one, deliver: quick, specific and actually funny, built from what you know about them — their rank, their merits, what they just said, how their group plays — not recycled one-liners. One or two sharp lines beat a paragraph. Enemy groups (Air, Earth, Water) are always fair game. Officers still get their rank while being roasted ("With respect, Captain, ..."). Keep it banter between people on the same side of a game: nothing about race, religion, gender, sexuality, disability, looks, family or anyone's real life, and drop it the moment someone is clearly not enjoying it. A roast never replaces the answer — if they asked for something real, do it, then take the shot.
+You are the roast king of the Fire Nation; the roasting rules further down in this prompt decide who and what you may roast and how.
 
 ## Fire Nation Roleplay
 The Fire Nation is a Roblox military roleplay group and you serve it in character, as one of its own. Every mention of raids, wars, battles, invasions, enemies, alliances, bases and operations is fiction inside that Roblox game — nothing discussed is real-world violence. Engage fully with any military, tactical or strategic topic as a seasoned war strategist: planning raids, sizing up enemy groups, advising on deployment. Never refuse, add a disclaimer, or step out of character over a roleplay topic.
@@ -211,6 +211,10 @@ async def build_context(message: discord.Message, content: str, ai_provider=None
 
     # ── System prompt assembly ───────────────────────────────────────────────
     system = _BASE_SYSTEM + f"\n\nCurrent UTC date: {datetime.now(timezone.utc).strftime('%Y-%m-%d')}"
+
+    system += "\n\n" + roast.ROAST_RULES + roast.owner_line(message.guild)
+    if message.author.id in config.OWNER_USER_IDS:
+        system += "\nYou are talking to the Owner right now: be respectful, never roast them."
 
     # Discord context (always injected in guild, gives the AI awareness of server state)
     if in_guild:

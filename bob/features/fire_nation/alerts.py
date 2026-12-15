@@ -148,10 +148,11 @@ async def guard_alert(message: discord.Message) -> int:
 
 
 VOICE_DELAY_SECONDS = 7 * 60
-VOICE_LINE = "RAAAAAAAID ALEEEERT, JOIIN THE SERVER"
+VOICE_LINE = "THE WAR HORNS HAVE SOUNDED! A raid is live. Drop everything, get in the server, and BRING THE FIRE!"
 VOICE_DELIVERY = (
-    "Speak as a man with a low, powerful voice. Deliver this line in an angry, furious, "
-    "booming announcement voice, drawing out the long vowels and shouting like a war herald. Read this line:"
+    "Speak as a man with a low, powerful voice. Deliver this line like a war herald sounding the charge: "
+    "start sharp and booming on the first sentence, drop to a tense, urgent, driving pace for the middle, then "
+    "roar the last four words like a battle cry. Commanding and fierce, never cheerful. Read this line:"
 )
 # (server name, voice channel name), in the order they are announced in.
 VOICE_TARGETS = (("[tsb] fire", "general"), (None, "raid"))  # None = the home server

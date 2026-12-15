@@ -304,6 +304,44 @@ class ConversationManager:
             self._pending_confirmations.pop(key, None)
         return stopped
 
+    async def heckle(self, message: discord.Message) -> bool:
+        """
+        Answers an insult from someone he doesn't talk to, once. Waits its turn
+        behind the replies already in progress in the channel, so several people
+        talking to him at once never overlap. Returns True when he replied.
+        """
+        from bob.features.fire_nation import roast
+
+        channel_id = message.channel.id
+        if not roast.can_answer(message):
+            return False
+        started = time.time()
+        task = asyncio.current_task()
+        self._replies[channel_id].add(task)
+        try:
+            async with self._locks[channel_id]:
+                if mem.ended_since(channel_id, started) or not roast.can_answer(message):
+                    return False
+                async with message.channel.typing():
+                    reply = await roast.write_heckle_reply(self.ai, message)
+                if not reply or mem.ended_since(channel_id, started):
+                    return False
+                await message.reply(reply)
+                roast.mark_answered(message)
+                mem.add_to_history(channel_id, "assistant", reply)
+                return True
+        except asyncio.CancelledError:
+            return False
+        finally:
+            self._replies[channel_id].discard(task)
+
+    async def answer_pending_heckles(self, channel_id: int, exclude_ids: set[int]) -> None:
+        """Insults that landed while he was busy: each is answered once, after the conversation reply."""
+        from bob.features.fire_nation import roast
+
+        for insult in roast.take_pending(channel_id, exclude_ids):
+            await self.heckle(insult)
+
     async def handle(self, message: discord.Message, content: str) -> None:
         """Entry point — acquires per-channel lock, then runs the agent loop."""
         task = asyncio.current_task()
