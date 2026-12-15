@@ -332,6 +332,7 @@ class ConversationManager:
                 reply = roast.one_voice(
                     reply, message.author.display_name, {h.get("username") for h in mem.get_history(channel_id)}
                 ) or reply
+                roast.remember_line(reply)
                 await message.reply(reply)
                 roast.mark_answered(message)
                 mem.add_to_history(channel_id, "assistant", reply)
@@ -529,6 +530,27 @@ class ConversationManager:
                 answer = roast.one_voice(
                     answer, message.author.display_name, {h.get("username") for h in mem.get_history(channel_id)}
                 ) if answer else answer
+                # Same joke as one he already told: one rewrite with the repeats named.
+                repeats = roast.repeated_words(answer, content) if answer and not response.has_tool_calls else set()
+                if len(repeats) >= 2:
+                    try:
+                        again = await self.ai.chat(
+                            messages=messages + [
+                                {"role": "assistant", "content": answer},
+                                {"role": "user", "content": (
+                                    f"(That reuses words from jokes you already told: {', '.join(sorted(repeats))}. "
+                                    "Rewrite the reply with a completely different joke and different imagery; same facts, "
+                                    "same length or shorter. Reply only with the new text.)")},
+                            ],
+                            tools=None, temperature=0.95, max_tokens=1024,
+                        )
+                        answer = roast.one_voice(
+                            (again.content or "").strip() or answer, message.author.display_name,
+                            {h.get("username") for h in mem.get_history(channel_id)},
+                        )
+                    except Exception as e:
+                        logger.info(f"Rewrite skipped: {e}")
+                roast.remember_line(answer)
 
                 # ── Send response ────────────────────────────────────────────
                 if answer.strip():

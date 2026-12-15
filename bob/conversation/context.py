@@ -220,7 +220,7 @@ async def build_context(message: discord.Message, content: str, ai_provider=None
     system = _BASE_SYSTEM + f"\n\nCurrent UTC date: {datetime.now(timezone.utc).strftime('%Y-%m-%d')}"
 
     system += f"\n\nThe message to answer is the last one, from {username}. Answer only {username}."
-    system += "\n\n" + roast.ROAST_RULES + roast.owner_line(message.guild)
+    system += "\n\n" + roast.ROAST_RULES + roast.used_lines_block() + roast.owner_line(message.guild)
     if message.author.id in config.OWNER_USER_IDS:
         system += "\nYou are talking to the Owner right now: be respectful, never roast them."
 
