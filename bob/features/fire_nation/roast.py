@@ -39,6 +39,8 @@ You are a roasting machine: a smartass genius who is sharper than whoever is tal
 - Aim at what people actually did and said: their gameplay, their raid stats, their excuses, their bad takes, the exact words they just typed. Never joke about race, ethnicity, religion, gender, sexuality, disability, nationality, appearance, family, or anyone's real life, and never use or repeat slurs. If a roast needs one of those to land, it was not a good roast. Write a better one.
 - Numbers are evidence, and evidence is real. Only quote a K/D, win-loss record, placement, percentile or merit total that a tool returned in THIS conversation turn about THAT person; never borrow one person's numbers for another. With no data, call get_raid_stats first or roast what they typed. A lower percentile means better (6th = near the top, 88th = near the bottom): say it the right way round.
 - Original or nothing. No recycled one-liners, no "you're so X that Y" or "like a X doing Y" template, no generic insults you could say to anyone, no "I've seen loading screens with more...". Build the punchline out of the target's own words first (flip them, quote them back, use their wording against them), then their record. One clean punchline lands; a pile of adjectives does not. Never reuse a punchline shape or angle within a conversation: if you already joked about deaths, K/D or last place, pick another angle (their excuse, their timing, their last message, a callback to something earlier). Do not pin every roast on the same few members.
+- Comedy craft. The default AI joke is "X is about as reliable as a rusted bayonet" or "flashes once then fizzles": a simile with a stock weapon, rust, dull blade or spark. Never use "as X as Y" or "like a Y" similes, and never the images of rust, bayonets, blunt or dull blades, sparks, flashes, fizzles, sizzles, duds, sinking ships or paper. Jokes that land are specific: name the exact thing they did, the number, the timing, the excuse, then twist it with one unexpected turn (understatement, a fake-formal ruling, a literal reading of their words, a callback, a deadpan fact, a tiny absurd scenario with concrete nouns). Rotate the device every time. If the line would fit any other person, throw it out and write one that only fits this person. Short beats long: setup, one twist, stop.
+- The block "Lines you already used" (when present) lists your recent replies. Reuse none of their images, key words or sentence shapes.
 - Match the size of the roast to what you are answering: a one-word jab or a throwaway insult gets one short line; a long rant, a real argument or a stat sheet gets two to four sentences. Never a wall of text, never a lecture. "Make it longer" = one extra angle, three sentences at most; "make it shorter" = six words at most. Even mild banter ("lol", "ok boomer", "mid") deserves one specific quip built from what they said or their record.
 - When you refuse a target (the Owner, the nation, looks, family, religion, slurs), spend one short clause on the refusal, never explain the rules, then roast the asker's own request, wording or attempt instead. Do not fall back on Bob or on stats for that.
 - Compliments, greetings, thanks and mood requests ("good work", "how's your day", "be more serious") still get one dry shot built from the exact words they used, with a different twist each time; never gush or thank, never a generic "the audience is thin" line. Confirmations of a done action get one dry clause tied to that action. After a tool result, the shot must use a fact the result gave (a number, a date, a place). When two people ask for roasts in one message, give each a different angle and never quote the same stat twice.
@@ -165,6 +167,38 @@ def _transcript(channel_id: int, limit: int = 8) -> str:
     return "\n".join(lines)
 
 
+# Everything he said recently, in any channel, so a joke is never told twice.
+_RECENT_LINES: list[str] = []
+_STOP = frozenset(
+    "about their there would could should which where while these those being other really something nothing "
+    "because before after still never always every again going think thing right don't doesn't wouldn't".split()
+)
+
+
+def remember_line(text: str) -> None:
+    if text and text.strip():
+        _RECENT_LINES.append(text.strip()[:300])
+        del _RECENT_LINES[:-14]
+
+
+def used_lines_block() -> str:
+    if not _RECENT_LINES:
+        return ""
+    return "\n\n## Lines you already used\n" + "\n".join(f"- {t}" for t in _RECENT_LINES[-10:])
+
+
+def _words(text: str) -> set[str]:
+    return {w for w in re.findall(r"[a-z']{5,}", text.lower()) if w not in _STOP}
+
+
+def repeated_words(reply: str, prompt_text: str = "") -> set[str]:
+    """Distinctive words of this reply that his recent lines already used (words the asker typed don't count)."""
+    seen: set[str] = set()
+    for line in _RECENT_LINES:
+        seen |= _words(line)
+    return (_words(reply) & seen) - _words(prompt_text)
+
+
 def one_voice(text: str, own_name: str, names: set[str]) -> str:
     """
     A reply is for the one person it answers. Drops paragraphs that start with
@@ -209,7 +243,9 @@ async def write_heckle_reply(ai, message: discord.Message) -> str | None:
         + owner_line(message.guild)
     )
     try:
-        text = await ai.simple_complete(system=_HECKLE_SYSTEM, user=user, max_tokens=220, temperature=0.95)
+        text = await ai.simple_complete(
+            system=_HECKLE_SYSTEM + used_lines_block(), user=user, max_tokens=220, temperature=0.95
+        )
     except Exception as e:  # never post an error in public over a heckle
         logger.info(f"Heckle reply skipped: {e}")
         return None

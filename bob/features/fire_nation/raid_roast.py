@@ -319,7 +319,7 @@ def _prompt(kind: str, line: Line, raid: dict, table: dict[str, Career], notes: 
 async def _write(ai, kind: str, line: Line, raid: dict, table: dict, notes: dict | None, said: list[str], who: str) -> str | None:
     try:
         text = await ai.simple_complete(
-            system=_SYSTEM, user=_prompt(kind, line, raid, table, notes, said, who), max_tokens=200, temperature=0.95
+            system=_SYSTEM + roast.used_lines_block(), user=_prompt(kind, line, raid, table, notes, said, who), max_tokens=200, temperature=0.95
         )
     except Exception as e:
         logger.info(f"Raid roast line for {line.name} skipped: {e}")
@@ -328,6 +328,7 @@ async def _write(ai, kind: str, line: Line, raid: dict, table: dict, notes: dict
     if not text:
         return None
     text = re.sub(r"^@?\S+,\s+", "", text, count=1) if text.startswith("@") else text
+    roast.remember_line(text)
     return text
 
 
