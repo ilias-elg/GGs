@@ -119,7 +119,18 @@ def _is_addressed_to_bob(message: discord.Message) -> bool:
     if bot.user and bot.user in message.mentions:
         return True
     from bob.conversation import memory as mem
+    ref = message.reference.resolved if message.reference else None
+    if isinstance(ref, discord.Message) and bot.user and ref.author.id == bot.user.id:
+        return True  # a reply to one of his messages
     if mem.is_conversation_active(message.channel.id, message.author.id):
+        # With several people in the chat, a message aimed at someone else (a
+        # reply to them, or an @mention of them) is not for him.
+        others = [u for u in message.mentions if u != bot.user and not u.bot]
+        talking_to_someone_else = bool(others) or (
+            isinstance(ref, discord.Message) and ref.author.id not in (message.author.id,)
+        )
+        if talking_to_someone_else and not _CALLED.search(message.content.lower()):
+            return False
         return True
     # Name mention (case-insensitive, word boundary)
     content_lower = message.content.lower()
@@ -258,7 +269,21 @@ async def on_message(message: discord.Message):
     # Bob only converses with the Owner, the Fire Lord and anyone on the
     # standing-access list. Everyone else still has the slash commands.
     from bob.features.fire_nation.ranks import has_access
-    if sleep_state == "asleep" or not has_access(message.author):
+    from bob.features.fire_nation import raid_roast, roast
+
+    if message.guild:
+        raid_roast.note_message(message.channel.id)
+    if sleep_state == "asleep":
+        await bot.process_commands(message)
+        return
+    if not has_access(message.author):
+        # He doesn't talk to this person, unless they insult him while someone
+        # he does talk to has a conversation open here. Then he answers once.
+        if message.guild and roast.is_provocation(message, bot.user):
+            if mem.conversation_open(message.channel.id):
+                await get_manager().heckle(message)
+            else:
+                roast.note_provocation(message)
         await bot.process_commands(message)
         return
 
@@ -295,6 +320,9 @@ async def on_message(message: discord.Message):
 
     manager = get_manager()
     await manager.handle(message, content)
+    # Anyone who insulted him while he was busy gets one answer, after this reply.
+    if message.guild:
+        await manager.answer_pending_heckles(message.channel.id, {message.id})
 
 
 # ── Run ───────────────────────────────────────────────────────────────────────

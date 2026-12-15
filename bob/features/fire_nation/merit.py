@@ -190,6 +190,23 @@ async def ensure_merit_tables() -> None:
                 seen_at timestamp with time zone DEFAULT now() NOT NULL
             )
         """)
+        # After-raid roasts: raids already roasted (once each), and what he last
+        # said to each player so he remembers them and never repeats himself.
+        await db.execute("""
+            CREATE TABLE IF NOT EXISTS raid_roast_done (
+                raid_id text PRIMARY KEY NOT NULL,
+                done_at timestamp with time zone DEFAULT now() NOT NULL
+            )
+        """)
+        await db.execute("""
+            CREATE TABLE IF NOT EXISTS raid_player_notes (
+                roblox_name text PRIMARY KEY NOT NULL,
+                roasts integer DEFAULT 0 NOT NULL,
+                praises integer DEFAULT 0 NOT NULL,
+                last_lines text DEFAULT '' NOT NULL,
+                updated_at timestamp with time zone DEFAULT now() NOT NULL
+            )
+        """)
 
 
 _INSERT = (

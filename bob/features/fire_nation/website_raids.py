@@ -457,6 +457,8 @@ async def _offer_new_raids(bot: discord.Client, feed: dict) -> tuple[int, bool]:
             try:
                 await channel.send(embed=card(plan, "Website raid — awaiting approval", config.FIRE_RED), view=view)
                 posted += 1
+                from . import raid_roast
+                raid_roast.schedule(bot, raid, feed)  # roasts and praise follow in the military general chat
             except discord.HTTPException as e:
                 logger.error(f"Website raid card send failed: {e}")
                 complete = False  # not marked seen, so it is offered again

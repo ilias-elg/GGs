@@ -30,11 +30,17 @@ _loaded_channels: set[int] = set()
 
 
 def activate_conversation(channel_id: int, user_id: int) -> None:
-    """Keep a channel open for natural follow-up messages from this user."""
-    _active_conversations[channel_id] = {
-        "user_id": user_id,
-        "expires_at": time.time() + config.CONVERSATION_TTL_SECONDS,
-    }
+    """
+    Keep a channel open for natural follow-up messages from this user. Several
+    people can hold a conversation with Bob in the same channel at once; each
+    one's window runs out separately.
+    """
+    now = time.time()
+    expires = now + config.CONVERSATION_TTL_SECONDS
+    state = _active_conversations.get(channel_id)
+    users = {u: t for u, t in (state or {}).get("users", {}).items() if t > now}
+    users[user_id] = expires
+    _active_conversations[channel_id] = {"users": users, "expires_at": max(users.values())}
 
 
 def is_conversation_active(channel_id: int, user_id: int) -> bool:
@@ -44,7 +50,7 @@ def is_conversation_active(channel_id: int, user_id: int) -> bool:
     if not state or state["expires_at"] <= time.time():
         _active_conversations.pop(channel_id, None)
         return False
-    return state["user_id"] == user_id
+    return state["users"].get(user_id, 0) > time.time()
 
 
 def conversation_open(channel_id: int) -> bool:

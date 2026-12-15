@@ -27,6 +27,9 @@ ANTHROPIC_API_KEY: str = os.getenv("ANTHROPIC_API_KEY", "")
 CALL_NAMES: list[str] = [
     n.strip().lower() for n in os.getenv("BOT_CALL_NAMES", "grand archivist,archivist").split(",") if n.strip()
 ]
+# "fire bot" always counts as his name, even when BOT_CALL_NAMES is set without it.
+if "fire bot" not in CALL_NAMES:
+    CALL_NAMES.insert(0, "fire bot")
 # The same names as one regex alternative, longest first, any spacing allowed.
 CALL_NAME_PATTERN: str = "(?:" + "|".join(
     r"\s+".join(re.escape(word) for word in name.split())
@@ -34,6 +37,12 @@ CALL_NAME_PATTERN: str = "(?:" + "|".join(
 ) + ")"
 # How replies refer to calling him, e.g. 'say "archivist, join vc"'.
 CALL_NAME: str = (CALL_NAMES or ["archivist"])[-1]
+# Roasting: after a website raid card is posted, he waits this long, then
+# pings the worst (and best) Fire players one at a time in the military
+# general channel. RAID_ROAST_CHANNEL_ID overrides the channel lookup by name.
+RAID_ROASTS_ENABLED: bool = os.getenv("RAID_ROASTS_ENABLED", "true").lower() == "true"
+RAID_ROAST_DELAY_SECONDS: int = int(os.getenv("RAID_ROAST_DELAY_SECONDS", "900"))
+RAID_ROAST_CHANNEL_ID: int = int(os.getenv("RAID_ROAST_CHANNEL_ID", "0") or 0)
 MAX_CONTEXT_MESSAGES: int = int(os.getenv("MAX_CONTEXT_MESSAGES", "5"))
 MAX_TOOL_ROUNDS: int = int(os.getenv("MAX_TOOL_ROUNDS", "5"))
 MEMORY_ENABLED: bool = os.getenv("MEMORY_ENABLED", "true").lower() == "true"
