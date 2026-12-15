@@ -18,6 +18,10 @@ AI_PROVIDER: str = os.getenv("AI_PROVIDER", "groq").lower()
 AI_MODEL: str = os.getenv("AI_MODEL", "")
 
 GROQ_API_KEY: str = os.getenv("GROQ_API_KEY", "")
+# With AI_PROVIDER=gemini, a GROQ_API_KEY also turns on an automatic backup: when
+# every Gemini model is overloaded or out of quota, the reply is written by this
+# Groq model instead of not being written at all.
+GROQ_BACKUP_MODEL: str = os.getenv("GROQ_BACKUP_MODEL", "llama-3.3-70b-versatile")
 OPENAI_API_KEY: str = os.getenv("OPENAI_API_KEY", "")
 ANTHROPIC_API_KEY: str = os.getenv("ANTHROPIC_API_KEY", "")
 
