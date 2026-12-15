@@ -93,6 +93,7 @@ class GeminiProvider(OpenAIProvider):
         # Tried in order after self.model. Background work narrows this to
         # the lite models so it never spends the chat models' quota.
         self.fallbacks: list[str] = list(config.GEMINI_FALLBACK_MODELS)
+        self._backup = None  # a GroqProvider, created on first use
         logger.info(
             f"GeminiProvider initialized with model: {self.model} "
             f"(fallbacks: {', '.join(self.fallbacks) or 'none'})"
@@ -194,5 +195,35 @@ class GeminiProvider(OpenAIProvider):
 
         waits = [until - time.monotonic() for m, until in _unavailable_until.items() if m in candidates]
         if last_error is not None and (not waits or min(waits) <= 2 * 60):
-            raise AIBusy() from last_error
-        raise AIQuotaExhausted(max(min(waits), 60) if waits else 3600)
+            failure: Exception = AIBusy()
+            failure.__cause__ = last_error
+        else:
+            failure = AIQuotaExhausted(max(min(waits), 60) if waits else 3600)
+
+        backup = await self._backup_chat(messages, tools, tool_choice, temperature, max_tokens)
+        if backup is not None:
+            return backup
+        raise failure
+
+    async def _backup_chat(self, messages, tools, tool_choice, temperature, max_tokens) -> AIResponse | None:
+        """The reply from the Groq backup when a key is set and Gemini has nothing to give; None otherwise."""
+        if not config.GROQ_API_KEY:
+            return None
+        try:
+            if self._backup is None:
+                from .groq_provider import GroqProvider
+
+                self._backup = GroqProvider()
+                self._backup.model = config.GROQ_BACKUP_MODEL
+            # Gemini's tool-call bookkeeping (thought signatures) means nothing to Groq.
+            clean = []
+            for m in messages:
+                if m.get("tool_calls"):
+                    m = {**m, "tool_calls": [{k: v for k, v in tc.items() if k != "extra_content"} for tc in m["tool_calls"]]}
+                clean.append(m)
+            response = await self._backup.chat(clean, tools, tool_choice, temperature, max_tokens)
+            logger.warning(f"Gemini had nothing to give; answered with Groq ({config.GROQ_BACKUP_MODEL}).")
+            return response
+        except Exception as exc:
+            logger.warning(f"Groq backup failed too: {exc}")
+            return None
