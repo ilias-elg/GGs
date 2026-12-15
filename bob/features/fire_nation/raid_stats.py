@@ -1,0 +1,112 @@
+"""
+Raid history from the Fire Nation website, for answering "how is X doing in
+raids?" in chat. Read-only: it only reads the website's raid feed
+(website_raids.fetch_feed, with the X-Raid-Bot-Token header) and never changes
+merits or posts anything.
+"""
+
+from collections import defaultdict
+from datetime import datetime, timezone
+
+from . import website_raids
+from .raid_roast import Line, _fire_lines, careers, standing
+
+RECENT_RAIDS = 6
+
+
+def _when(raid: dict) -> str:
+    stamp = website_raids._timestamp(raid)
+    return datetime.fromtimestamp(stamp, tz=timezone.utc).strftime("%Y-%m-%d") if stamp else "?"
+
+
+def _history(feed: dict) -> dict[str, list[tuple[dict, Line]]]:
+    """Lower-cased Roblox name -> that player's raids on Fire's side, newest first."""
+    out: dict[str, list[tuple[dict, Line]]] = defaultdict(list)
+    raids = [r for r in feed.get("raids") or [] if isinstance(r, dict) and website_raids.fire_side(r) and not r.get("practice")]
+    for raid in sorted(raids, key=lambda r: str(r.get("createdAt", "")), reverse=True):
+        for line in _fire_lines(raid, feed):
+            out[line.name.lower()].append((raid, line))
+    return out
+
+
+def _line_text(raid: dict, line: Line) -> str:
+    result = {True: "Fire won", False: "Fire lost", None: "tie"}[line.won]
+    return (
+        f"{_when(raid)} vs {', '.join(raid.get('defenders') if website_raids.fire_side(raid) == 'Attackers' else raid.get('attackers') or ['?'])}"
+        f" ({result}): {line.kills}K/{line.deaths}D (K/D {line.kd:.2f}), score {line.score:g}, "
+        f"place {line.place}/{line.side_count} on Fire's side"
+    )
+
+
+def find_names(history: dict, wanted: list[str]) -> list[str]:
+    """Roblox names (lower-cased) that match any of the wanted names exactly, else by a unique-ish prefix/substring."""
+    wanted = [w.lower().strip().lstrip("@") for w in wanted if w and w.strip()]
+    exact = [n for n in history if n in wanted]
+    if exact:
+        return exact
+    loose = []
+    for w in wanted:
+        if len(w) >= 3:
+            loose += [n for n in history if w in n]
+    return list(dict.fromkeys(loose))
+
+
+def player_report(feed: dict, names: list[str]) -> str:
+    history = _history(feed)
+    table = careers(feed)
+    matches = find_names(history, names)
+    if not matches:
+        return (
+            f"No Fire raid on the website lists a player matching {', '.join(names) or 'that name'}. "
+            "The Roblox name may differ from the Discord name — ask for their exact Roblox username."
+        )
+    if len(matches) > 4:
+        return "Several Roblox names match: " + ", ".join(matches[:10]) + ". Ask which one."
+    blocks = []
+    for name in matches:
+        entries = history[name]
+        c = table.get(name)
+        shown = entries[0][1].name
+        head = f"{shown}: {len(entries)} Fire raid(s) on record"
+        if c and c.raids:
+            head += (
+                f", K/D {c.kd:.2f}, {c.wins}W-{c.losses}L, top of the raid {c.mvps} time(s), average finish in the "
+                f"{round(c.avg_pct * 100)}th percentile (0 = best, 100 = worst); {standing(shown, table)}"
+            )
+        recent = "\n".join("  - " + _line_text(r, l) for r, l in entries[:RECENT_RAIDS])
+        blocks.append(f"{head}\nLatest raids:\n{recent}")
+    return "\n\n".join(blocks)
+
+
+def overview(feed: dict) -> str:
+    """Fire's best and worst fighters overall, and the latest raid."""
+    table = careers(feed)
+    rated = sorted(((c.rating, n, c) for n, c in table.items() if c.raids >= 3), reverse=True)
+    raids = sorted(
+        (r for r in feed.get("raids") or [] if isinstance(r, dict) and website_raids.fire_side(r)),
+        key=lambda r: str(r.get("createdAt", "")),
+    )
+    parts = [f"{len(raids)} Fire raid(s) on the website."]
+    if raids:
+        parts.append(f"Latest: {_when(raids[-1])}, {website_raids._title(raids[-1])}.")
+
+    def row(item) -> str:
+        _, n, c = item
+        return f"{n} ({c.raids} raids, K/D {c.kd:.2f}, {c.wins}W-{c.losses}L)"
+
+    if rated:
+        parts.append("Best fighters (3+ raids): " + "; ".join(row(i) for i in rated[:5]))
+        parts.append("Weakest fighters (3+ raids): " + "; ".join(row(i) for i in rated[-5:][::-1]))
+    return "\n".join(parts)
+
+
+async def report_for(query: str, member_names: list[str]) -> str:
+    """The text the chat tool returns. `member_names` are the Roblox names linked to the member the query matched."""
+    if not website_raids.config.RAID_RESULTS_API_URL:
+        return "Reading raid results from the website is turned off."
+    feed = await website_raids.fetch_feed()
+    if feed is None:
+        return f"Couldn't read the raid history: {website_raids.last_problem or 'the website is unavailable.'}"
+    if not query.strip():
+        return overview(feed)
+    return player_report(feed, member_names + [query])
