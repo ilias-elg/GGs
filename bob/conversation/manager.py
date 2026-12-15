@@ -32,6 +32,7 @@ from bob.conversation import memory as mem
 from bob.conversation.context import build_context
 from bob.features.fire_nation import chat_switch
 from bob.owner_alerts import report_error
+from bob.tools.command_tools import rank_denied
 from bob.tools import get_tools_for_context, execute_tool
 
 logger = logging.getLogger("discord")
@@ -52,6 +53,7 @@ _CONFIRMATION_TOOLS = frozenset({
     "send_message", "delete_message", "bulk_delete_messages", "pin_message",
     "run_local_task", "write_workspace_file", "delete_workspace_file",
     "reset_merit_data", "clear_standing_orders", "inactivity_warn", "inactivity_kick",
+    "set_merit", "raid_alert", "cleanup_messages", "create_rank_role",
 })
 _YES_WORDS = frozenset({"yes", "y", "yeah", "yep", "sure", "confirm", "confirmed", "do it", "go ahead", "proceed"})
 _NO_WORDS = frozenset({"no", "n", "nope", "cancel", "stop", "don't", "do not"})
@@ -448,7 +450,7 @@ class ConversationManager:
                     # Execute all tool calls in this round
                     tool_results: list[dict] = []
                     for tc in response.tool_calls:
-                        if tc.name in _CONFIRMATION_TOOLS:
+                        if tc.name in _CONFIRMATION_TOOLS and not rank_denied(tc.name, message.author):
                             key = (channel_id, user_id)
                             self._pending_confirmations[key] = list(response.tool_calls)
                             prompt = self._describe_pending(response.tool_calls)

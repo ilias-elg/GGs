@@ -27,6 +27,7 @@ from .fire_nation_tools import (
     get_fire_nation_schemas,
     execute_fire_nation_tool,
 )
+from .command_tools import COMMAND_SCHEMAS, COMMAND_TOOL_NAMES, execute_command_tool, get_command_schemas
 import re
 
 import config
@@ -201,6 +202,7 @@ def get_tools_for_context(
         schemas.extend(get_fire_nation_schemas(
             f"{recent_text} {content}", member, offer_all=config.FULL_TOOLSET
         ))
+        schemas.extend(get_command_schemas(f"{recent_text} {content}", offer_all=config.FULL_TOOLSET))
 
     # Voice — join/leave vc
     if wants_voice and not (in_guild and config.FULL_DISCORD_TOOLS):
@@ -247,7 +249,7 @@ def get_all_schemas(in_guild: bool = True) -> list[dict]:
         schemas.append(LOCAL_TASK_SCHEMA)
         schemas.extend(FILE_SCHEMAS)
     if in_guild:
-        schemas += list(DISCORD_SCHEMAS) + list(MERIT_SCHEMAS) + list(ORDER_SCHEMAS) + list(ACCESS_SCHEMAS)
+        schemas += list(DISCORD_SCHEMAS) + list(MERIT_SCHEMAS) + list(ORDER_SCHEMAS) + list(ACCESS_SCHEMAS) + list(COMMAND_SCHEMAS)
     return schemas
 
 
@@ -271,6 +273,8 @@ async def execute_tool(name: str, args: dict, ctx: dict) -> dict:
         return await execute_discord_tool(name, args, ctx)
     elif name in FIRE_NATION_TOOL_NAMES:
         return await execute_fire_nation_tool(name, args, ctx)
+    elif name in COMMAND_TOOL_NAMES:
+        return await execute_command_tool(name, args, ctx)
     elif name in WEB_TOOL_NAMES:
         result = await execute_web_tool(name, args)
         # Cache webpage content in channel memory for follow-up questions
