@@ -336,19 +336,30 @@ async def get_member_total(member_id: int, all_time: bool = False) -> float:
     return round(float(total), 1)
 
 
-async def get_leaderboard(limit: int | None = None, all_time: bool = False) -> list[dict]:
+def _leaderboard_where(all_time: bool, guild_id: int | None) -> str:
+    conditions = ([] if all_time else [_CURRENT]) + (["guild_id = $1"] if guild_id else [])
+    return " WHERE " + " AND ".join(conditions) if conditions else ""
+
+
+async def get_leaderboard(
+    limit: int | None = None, all_time: bool = False, guild_id: int | None = None
+) -> list[dict]:
     # Grouping by member_id alone (and taking the most recently recorded tag)
     # avoids splitting one person into two leaderboard lines whenever they
     # change their Discord username.
     query = (
         "SELECT member_id, (array_agg(member_tag ORDER BY created_at DESC))[1] AS member_tag, "
         "SUM(amount) AS total FROM merit_awards"
-        + ("" if all_time else f" WHERE {_CURRENT}")
+        + _leaderboard_where(all_time, guild_id)
         + " GROUP BY member_id ORDER BY SUM(amount) DESC"
     )
+    args = [str(guild_id)] if guild_id else []
     pool = await get_pool()
     async with pool.acquire() as db:
-        rows = await (db.fetch(query + " LIMIT $1", int(limit)) if limit else db.fetch(query))
+        if limit:
+            rows = await db.fetch(query + f" LIMIT ${len(args) + 1}", *args, int(limit))
+        else:
+            rows = await db.fetch(query, *args)
     return [
         {"member_id": int(r["member_id"]), "member_tag": r["member_tag"], "total": round(float(r["total"]), 1)}
         for r in rows

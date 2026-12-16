@@ -145,6 +145,10 @@ MERIT_CONCLUSION_CHANNEL_IDS: frozenset[int] = _id_set("MERIT_CONCLUSION_CHANNEL
 # Drill log and events channels (can be in other servers). Posts there need no
 # "Concluded" title: the author is the host, and "Co-host:", "Attendees:" and
 # "Spectators:" lines are counted. Empty = off.
+# Division servers, for the /leaderboard NF and EL boards (merits are filtered
+# by the server they were logged in). Northern Fleet / Eastern Legion.
+MERIT_NF_GUILD_ID: int = int(_first_env("MERIT_NF_GUILD_ID") or 0)
+MERIT_EL_GUILD_ID: int = int(_first_env("MERIT_EL_GUILD_ID") or 0)
 MERIT_DRILL_CHANNEL_IDS: frozenset[int] = _id_set("MERIT_DRILL_CHANNEL_IDS")
 MERIT_EVENT_CHANNEL_IDS: frozenset[int] = _id_set("MERIT_EVENT_CHANNEL_IDS")
 # The Fire Nation website's raid results feed. Each new raid Fire fought in
