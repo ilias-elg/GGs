@@ -98,7 +98,7 @@ Any post can also have a `Spectators:` line (or "thanks @a @b for spectating"): 
 
 **Groq backup.** With `AI_PROVIDER=gemini`, setting `GROQ_API_KEY` turns on an automatic backup: when every Gemini model is overloaded or out of quota, that reply is written by Groq (`GROQ_BACKUP_MODEL`, default `llama-3.3-70b-versatile`) instead of not being written at all. Gemini is still tried first, with retries. The backup gets the same prompt plus a short note to act exactly like the usual bot. `AI_FORCE_BACKUP=true` is a test switch that makes Groq answer everything so the two can be compared; leave it off normally.
 
-**Posting.** `/post [channel] [channel_id]` (Owner and Fire Lord) opens a text box and the bot posts whatever you type there, formatting intact (headings, bold, underline, code blocks, bullets, emojis, mentions of users and roles; never @everyone). Anything over 2000 characters is split at line breaks into several messages. Give `channel_id` to post in another server he is in.
+**Posting.** `/post [channel] [channel_id]` (Owner and Fire Lord) opens a text box and the bot posts whatever you type there, formatting intact (headings, bold, underline, code blocks, bullets, emojis, mentions of users and roles, @everyone and @here). Anything over 2000 characters is split at line breaks into several messages. Give `channel_id` to post in another server he is in.
 
 **Conversation switch.** `/chat on|off|status` (Owner and Fire Lord) turns his conversation off and on: off, he answers no chat and no hecklers, and cuts off any reply in progress, typed or spoken in voice; slash commands, alerts, voice and the after-raid roasts keep working. It is saved in `data/chat-disabled`, so it survives restarts.
 

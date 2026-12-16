@@ -67,7 +67,7 @@ class PostModal(discord.ui.Modal, title="Post a message"):
         try:
             for part in parts:
                 sent = await self.channel.send(
-                    part, allowed_mentions=discord.AllowedMentions(everyone=False, users=True, roles=True)
+                    part, allowed_mentions=discord.AllowedMentions(everyone=True, users=True, roles=True)
                 )
                 first = first or sent
         except discord.Forbidden:
