@@ -478,11 +478,31 @@ class MeritCommands(FireNationCog):
 
     # ── /merits, /leaderboard, /merithistory ─────────────────────────────────
 
+    def _division_guild_id(self, division: str) -> int:
+        """
+        The division's server. Taken from its logging channel when the bot can
+        see it — more reliable than a hand-copied server ID, which can get
+        rounded — otherwise the configured ID.
+        """
+        setting = BOARDS[division][2]
+        configured = getattr(config, setting)
+        channels = config.MERIT_EVENT_CHANNEL_IDS if division == "nf" else config.MERIT_DRILL_CHANNEL_IDS
+        for channel_id in channels:
+            channel = self.bot.get_channel(channel_id)
+            if channel is not None and getattr(channel, "guild", None):
+                if channel.guild.id != configured:
+                    logger.warning(
+                        f"{setting}={configured} doesn't match the {division.upper()} log channel's server "
+                        f"{channel.guild.id}; using the channel's server."
+                    )
+                return channel.guild.id
+        return configured
+
     async def _send_leaderboard(
         self, interaction: discord.Interaction, all_time: bool = False, division: str = "main"
     ) -> None:
         logo, _, setting = BOARDS[division]
-        guild_id = getattr(config, setting) if setting else None
+        guild_id = self._division_guild_id(division) if setting else None
         if setting and not guild_id:
             await interaction.edit_original_response(content=f"The {division.upper()} server isn't set up yet ({setting}).")
             return
