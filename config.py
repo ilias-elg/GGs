@@ -147,8 +147,8 @@ MERIT_CONCLUSION_CHANNEL_IDS: frozenset[int] = _id_set("MERIT_CONCLUSION_CHANNEL
 # "Spectators:" lines are counted. Empty = off.
 # Division servers, for the /leaderboard NF and EL boards (merits are filtered
 # by the server they were logged in). Northern Fleet / Eastern Legion.
-MERIT_NF_GUILD_ID: int = int(_first_env("MERIT_NF_GUILD_ID") or 0)
-MERIT_EL_GUILD_ID: int = int(_first_env("MERIT_EL_GUILD_ID") or 0)
+MERIT_NF_GUILD_ID: int = int(_first_env("MERIT_NF_GUILD_ID") or 1548830086827090000)
+MERIT_EL_GUILD_ID: int = int(_first_env("MERIT_EL_GUILD_ID") or 1529805326994509967)
 MERIT_DRILL_CHANNEL_IDS: frozenset[int] = _id_set("MERIT_DRILL_CHANNEL_IDS")
 MERIT_EVENT_CHANNEL_IDS: frozenset[int] = _id_set("MERIT_EVENT_CHANNEL_IDS")
 # The Fire Nation website's raid results feed. Each new raid Fire fought in
