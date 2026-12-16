@@ -47,10 +47,13 @@ class PagedView(discord.ui.View):
             pass
 
 
-async def send_paged(interaction: discord.Interaction, row_count: int, page_size: int, build_embed) -> None:
+async def send_paged(
+    interaction: discord.Interaction, row_count: int, page_size: int, build_embed, files: list[discord.File] | None = None
+) -> None:
+    files = files or []
     total_pages = max(1, -(-row_count // page_size))
     if total_pages <= 1:
-        await interaction.edit_original_response(embed=build_embed(0, 1))
+        await interaction.edit_original_response(embed=build_embed(0, 1), attachments=files)
         return
     view = PagedView(interaction, total_pages, build_embed)
-    await interaction.edit_original_response(embed=build_embed(0, total_pages), view=view)
+    await interaction.edit_original_response(embed=build_embed(0, total_pages), view=view, attachments=files)

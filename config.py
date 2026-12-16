@@ -142,6 +142,15 @@ MERIT_HOME_GUILD_ID: int = int(_first_env("MERIT_HOME_GUILD_ID") or 152855112324
 # Channels where "... Concluded" posts are read and turned into an approval
 # card in the owner log channel. Empty = automatic counting is off.
 MERIT_CONCLUSION_CHANNEL_IDS: frozenset[int] = _id_set("MERIT_CONCLUSION_CHANNEL_IDS")
+# Drill log and events channels (can be in other servers). Posts there need no
+# "Concluded" title: the author is the host, and "Co-host:", "Attendees:" and
+# "Spectators:" lines are counted. Empty = off.
+# Division servers, for the /leaderboard NF and EL boards (merits are filtered
+# by the server they were logged in). Northern Fleet / Eastern Legion.
+MERIT_NF_GUILD_ID: int = int(_first_env("MERIT_NF_GUILD_ID") or 1548830086827090000)
+MERIT_EL_GUILD_ID: int = int(_first_env("MERIT_EL_GUILD_ID") or 1529805326994509967)
+MERIT_DRILL_CHANNEL_IDS: frozenset[int] = _id_set("MERIT_DRILL_CHANNEL_IDS") or frozenset({1529805328865296421})  # EL
+MERIT_EVENT_CHANNEL_IDS: frozenset[int] = _id_set("MERIT_EVENT_CHANNEL_IDS") or frozenset({1548830091306467345})  # NF
 # The Fire Nation website's raid results feed. Each new raid Fire fought in
 # becomes an approval card for raid merits. Empty = turned off.
 RAID_RESULTS_API_URL: str = _first_env("RAID_RESULTS_API_URL") if "RAID_RESULTS_API_URL" in os.environ else (

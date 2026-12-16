@@ -72,6 +72,28 @@ _LABEL = re.compile(
     r"|(?<![\w<:@/*])(?P<plain>[A-Za-z][A-Za-z -]{0,30}):(?!\d|//)"
 )
 
+# Drill-log and events channels: no title, just these lines.
+_LOG_LABEL_RE = re.compile(rf"\b(?:{_TRAINING_LABELS}|{_SPECTATOR_LABELS})\b", re.IGNORECASE)
+
+
+def read_log_post(content: str, channel_id: int):
+    """Like read_title, for a post in the drill or events channel — which has no "Concluded" title."""
+    if channel_id in config.MERIT_DRILL_CHANNEL_IDS:
+        label = "Drill"
+    elif channel_id in config.MERIT_EVENT_CHANNEL_IDS:
+        label = "Event"
+    else:
+        return None
+    # Chatter in these channels is ignored unless it uses the log format.
+    if not any(_LABEL_FOUND(m) for m in _LABEL.finditer(content)):
+        return None
+    return "event", label, _TRAINING_LABELS, f"{label} log"
+
+
+def _LABEL_FOUND(match: re.Match) -> bool:
+    return bool(_LOG_LABEL_RE.search(match["bold"] or match["plain"] or ""))
+
+
 # Two people pressing Approve at once must not both get past the duplicate check.
 _approval_lock = asyncio.Lock()
 
@@ -185,7 +207,7 @@ async def build_plan(bot: discord.Client, message: discord.Message) -> Plan | No
     """Who gets what for this conclusion post, or None when it isn't one."""
     if message.guild is None or message.author.bot or not isinstance(message.author, discord.Member):
         return None
-    title = read_title(message.content)
+    title = read_title(message.content) or read_log_post(message.content, message.channel.id)
     if not title:
         return None
     merit_type, label, counted, title_text = title
@@ -337,7 +359,9 @@ class ConclusionButton(
 
 async def handle_message(bot: discord.Client, message: discord.Message) -> None:
     """Posts an approval card for a conclusion written in a watched channel."""
-    if message.channel.id not in config.MERIT_CONCLUSION_CHANNEL_IDS:
+    if message.channel.id not in (
+        config.MERIT_CONCLUSION_CHANNEL_IDS | config.MERIT_DRILL_CHANNEL_IDS | config.MERIT_EVENT_CHANNEL_IDS
+    ):
         return
     plan = await build_plan(bot, message)
     if plan is None or not plan.awards:

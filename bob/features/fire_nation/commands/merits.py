@@ -2,6 +2,7 @@
 
 import logging
 import re
+from pathlib import Path
 from datetime import datetime, time, timezone
 
 import discord
@@ -59,14 +60,26 @@ LEADERBOARD_PAGE_SIZE = 15
 MERIT_HISTORY_PAGE_SIZE = 10
 
 
-def build_leaderboard_embed(rows: list[dict], page: int, total_pages: int, all_time: bool = False) -> discord.Embed:
+LOGO_DIR = Path(__file__).resolve().parents[4] / "assets" / "logos"
+# board value → (logo file, title, server-ID setting). The main board is every server together.
+BOARDS = {
+    "main": ("fire.png", "FIRE NATION // MERIT COMMAND", None),
+    "nf": ("nf.png", "NORTHERN FLEET [NF] // MERIT COMMAND", "MERIT_NF_GUILD_ID"),
+    "el": ("el.png", "EASTERN LEGION [EL] // MERIT COMMAND", "MERIT_EL_GUILD_ID"),
+}
+
+
+def build_leaderboard_embed(
+    rows: list[dict], page: int, total_pages: int, all_time: bool = False, division: str = "main"
+) -> discord.Embed:
+    logo, title, _ = BOARDS[division]
     start = page * LEADERBOARD_PAGE_SIZE
     lines = [
         f"**{start + i + 1:02d}**  {row['member_tag'][:45]}  —  **{merit.fmt_amount(row['total'])}**"
         for i, row in enumerate(rows[start:start + LEADERBOARD_PAGE_SIZE])
     ]
     embed = discord.Embed(
-        title="FIRE NATION // MERIT COMMAND",
+        title=title,
         description=(
             ("**ALL-TIME PERSONNEL RANKING**" if all_time else "**CURRENT PERSONNEL RANKING**")
             + "\n\n" + "\n".join(lines)
@@ -74,6 +87,7 @@ def build_leaderboard_embed(rows: list[dict], page: int, total_pages: int, all_t
         color=config.FIRE_RED,
         timestamp=datetime.now(timezone.utc),
     )
+    embed.set_thumbnail(url=f"attachment://{logo}")
     embed.set_footer(
         text=f"FIRE NATION • MERIT SYSTEM • Page {page + 1}/{total_pages} • {len(rows)} total • AUTHORIZED PERSONNEL ONLY"
     )
@@ -464,8 +478,35 @@ class MeritCommands(FireNationCog):
 
     # ── /merits, /leaderboard, /merithistory ─────────────────────────────────
 
-    async def _send_leaderboard(self, interaction: discord.Interaction, all_time: bool = False) -> None:
-        rows = await merit.get_leaderboard(all_time=all_time)
+    def _division_guild_id(self, division: str) -> int:
+        """
+        The division's server. Taken from its logging channel when the bot can
+        see it — more reliable than a hand-copied server ID, which can get
+        rounded — otherwise the configured ID.
+        """
+        setting = BOARDS[division][2]
+        configured = getattr(config, setting)
+        channels = config.MERIT_EVENT_CHANNEL_IDS if division == "nf" else config.MERIT_DRILL_CHANNEL_IDS
+        for channel_id in channels:
+            channel = self.bot.get_channel(channel_id)
+            if channel is not None and getattr(channel, "guild", None):
+                if channel.guild.id != configured:
+                    logger.warning(
+                        f"{setting}={configured} doesn't match the {division.upper()} log channel's server "
+                        f"{channel.guild.id}; using the channel's server."
+                    )
+                return channel.guild.id
+        return configured
+
+    async def _send_leaderboard(
+        self, interaction: discord.Interaction, all_time: bool = False, division: str = "main"
+    ) -> None:
+        logo, _, setting = BOARDS[division]
+        guild_id = self._division_guild_id(division) if setting else None
+        if setting and not guild_id:
+            await interaction.edit_original_response(content=f"The {division.upper()} server isn't set up yet ({setting}).")
+            return
+        rows = await merit.get_leaderboard(all_time=all_time, guild_id=guild_id)
         if not rows:
             await interaction.edit_original_response(
                 content="No merit data recorded yet." if all_time else "Nobody has earned merits since the last reset."
@@ -473,7 +514,8 @@ class MeritCommands(FireNationCog):
             return
         await send_paged(
             interaction, len(rows), LEADERBOARD_PAGE_SIZE,
-            lambda page, total: build_leaderboard_embed(rows, page, total, all_time),
+            lambda page, total: build_leaderboard_embed(rows, page, total, all_time, division),
+            files=[discord.File(LOGO_DIR / logo, filename=logo)],
         )
 
     @app_commands.command(name="merits", description="View a member's merit total or the full leaderboard.")
@@ -500,14 +542,24 @@ class MeritCommands(FireNationCog):
 
     @app_commands.command(name="leaderboard", description="View every member ranked by merits — current or all-time.")
     @app_commands.guild_only()
-    @app_commands.describe(board="Current (since the last reset, the default) or All Time (never reset).")
-    @app_commands.choices(board=[
-        app_commands.Choice(name="Current", value="current"),
-        app_commands.Choice(name="All Time", value="all_time"),
-    ])
-    async def leaderboard(self, interaction: discord.Interaction, board: str = "current") -> None:
+    @app_commands.describe(
+        board="Current (since the last reset, the default) or All Time (never reset).",
+        division="Everyone (default), Northern Fleet (NF) or Eastern Legion (EL) merits.",
+    )
+    @app_commands.choices(
+        board=[
+            app_commands.Choice(name="Current", value="current"),
+            app_commands.Choice(name="All Time", value="all_time"),
+        ],
+        division=[
+            app_commands.Choice(name="All (Fire Nation)", value="main"),
+            app_commands.Choice(name="NF — Northern Fleet", value="nf"),
+            app_commands.Choice(name="EL — Eastern Legion", value="el"),
+        ],
+    )
+    async def leaderboard(self, interaction: discord.Interaction, board: str = "current", division: str = "main") -> None:
         await interaction.response.defer()
-        await self._send_leaderboard(interaction, all_time=board == "all_time")
+        await self._send_leaderboard(interaction, all_time=board == "all_time", division=division)
 
     @app_commands.command(name="merithistory", description="View a member's recent merit awards.")
     @app_commands.guild_only()
