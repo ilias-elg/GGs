@@ -354,7 +354,7 @@ class MeritCommands(FireNationCog):
         await self._award_activity(interaction, "event", announcement, proof, host, cohost, spectators=spectators)
 
     @addmerit.command(
-        name="bonus", description="Award 0.1–50 bonus merits to one or more members. Advisor and above only."
+        name="bonus", description="Award 0.1–50 bonus merits to one or more members. HR and above only."
     )
     @app_commands.describe(
         users="@mention one or more members to award, e.g. @Alice @Bob.",

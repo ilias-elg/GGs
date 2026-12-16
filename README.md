@@ -67,7 +67,8 @@ Slash commands:
 | `/merits` | everyone | A member's current and all-time totals, or the leaderboard |
 | `/leaderboard board:` | everyone | The **Current** leaderboard (since the last reset) or the **All Time** one |
 | `/addmerit exam` / `training` / `event` | HR+ | +1 to the host and the counted pings in the pasted conclusion; a co-host gets an extra 0.5; spectators get 1 |
-| `/addmerit bonus`, `/removemerit` | Advisor+ | 0.1–50 bonus with a reason, or removal |
+| `/addmerit bonus` | HR+ | 0.1–50 bonus with a reason |
+| `/removemerit` | Advisor+ | Remove merits |
 | `/setmerit` | Owner / Fire Lord | Set a member's current merit total to an exact value (0 clears it); the difference is recorded in the ledger and logged |
 | `/merithistory`, `/addknowledge`, `/reloadknowledge` | HR+ | Ledger history; knowledge base entries |
 | `/robloxlink set` / `remove` / `list` | HR+ | Match Roblox names on the raid results site to members |
