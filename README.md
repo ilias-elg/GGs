@@ -120,6 +120,8 @@ DISCORD_SECOND_IN_COMMAND_USER_IDS=123456789012345678
 DISCORD_OWNER_LOG_CHANNEL_ID=123456789012345678
 DATABASE_URL=postgresql://user:password@host/dbname   # Neon, Supabase, Railway…
 MERIT_CONCLUSION_CHANNEL_IDS=                # channels whose "... Concluded" posts are counted
+MERIT_DRILL_CHANNEL_IDS=                     # drill log channel(s): Co-host / Attendees / Spectators posts are counted
+MERIT_EVENT_CHANNEL_IDS=                     # events channel(s): same format
 # Optional
 MERIT_HOME_GUILD_ID=                         # default: Fire Nation Military
 RAID_RESULTS_API_URL=                        # default: the Fire Nation website's /api/raids; set it empty to turn off
