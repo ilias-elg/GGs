@@ -59,8 +59,8 @@ def assert_can_award(actor_rank: str, merit_type: str) -> None:
         raise MeritError(f"Unknown merit type '{merit_type}'.")
     if RANK_ORDER[actor_rank] < RANK_ORDER["hr"]:
         raise MeritError("Access Denied — HR and above only.")
-    if merit_type in ("raid", "bonus") and RANK_ORDER[actor_rank] < RANK_ORDER["advisor"]:
-        raise MeritError("Only Advisors and above can award Raid or Bonus merits.")
+    if merit_type == "raid" and RANK_ORDER[actor_rank] < RANK_ORDER["advisor"]:
+        raise MeritError("Only Advisors and above can award Raid merits.")
 
 
 def assert_can_remove(actor_rank: str) -> None:
