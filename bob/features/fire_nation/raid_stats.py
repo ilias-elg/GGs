@@ -6,12 +6,127 @@ merits or posts anything.
 """
 
 from collections import defaultdict
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
 from . import website_raids
-from .raid_roast import Line, _fire_lines, careers, standing
 
 RECENT_RAIDS = 6
+MIN_CAREER_RAIDS = 3  # fewer raids than this and "overall" talk is not fair
+
+
+@dataclass
+class Line:
+    """One player's showing in one raid."""
+    name: str
+    score: float = 0.0
+    kills: int = 0
+    deaths: int = 0
+    assists: int | None = None
+    streak: int | None = None
+    place: int = 0        # 1 = best score on Fire's side
+    side_count: int = 0
+    won: bool | None = None  # None = tie
+
+    @property
+    def kd(self) -> float:
+        return self.kills / self.deaths if self.deaths else float(self.kills)
+
+    @property
+    def pct(self) -> float:
+        """0.0 = best on the side, 1.0 = worst."""
+        return (self.place - 1) / (self.side_count - 1) if self.side_count > 1 else 0.5
+
+
+def _fire_lines(raid: dict, feed: dict) -> list[Line]:
+    """Every Fire player's line in this raid, with their place among Fire's side."""
+    names = {n.lower() for n in website_raids.fire_players(raid, feed)}
+    side = website_raids.fire_side(raid)
+    if not names or side is None:
+        return []
+    winner = raid.get("winner")
+    won = None if winner == "Tie" else winner == side
+    players = [p for p in raid.get("players") or [] if str(p.get("name", "")).lower() in names and p.get("side") == side]
+    players.sort(key=lambda p: -(p.get("score") or 0))
+    return [
+        Line(
+            name=str(p["name"]),
+            score=float(p.get("score") or 0),
+            kills=int(p.get("kills") or 0),
+            deaths=int(p.get("deaths") or 0),
+            assists=None if raid.get("assistsMissing") or p.get("assists") is None else int(p["assists"]),
+            streak=None if raid.get("streakMissing") else int(p.get("bestStreak") or 0),
+            place=i,
+            side_count=len(players),
+            won=won,
+        )
+        for i, p in enumerate(players, start=1)
+    ]
+
+
+@dataclass
+class Career:
+    raids: int = 0
+    kills: int = 0
+    deaths: int = 0
+    wins: int = 0
+    losses: int = 0
+    mvps: int = 0
+    pct_sum: float = 0.0
+    score_sum: float = 0.0
+    recent_pcts: list[float] = field(default_factory=list)  # newest first
+
+    @property
+    def kd(self) -> float:
+        return self.kills / self.deaths if self.deaths else float(self.kills)
+
+    @property
+    def avg_pct(self) -> float:
+        return self.pct_sum / self.raids if self.raids else 0.5
+
+    @property
+    def rating(self) -> float:
+        """0..1, higher is better: mostly where they finish on Fire's side, partly their K/D."""
+        return 0.65 * (1 - self.avg_pct) + 0.35 * min(self.kd, 3.0) / 3.0
+
+
+def careers(feed: dict, exclude_raid_id: str | None = None) -> dict[str, Career]:
+    """Each Fire player's record across every earlier raid in the feed (lower-cased name -> Career)."""
+    out: dict[str, Career] = defaultdict(Career)
+    raids = [r for r in feed.get("raids") or [] if isinstance(r, dict) and r.get("id") != exclude_raid_id]
+    for raid in sorted(raids, key=lambda r: str(r.get("createdAt", "")), reverse=True):
+        if raid.get("practice"):
+            continue
+        for line in _fire_lines(raid, feed):
+            c = out[line.name.lower()]
+            c.raids += 1
+            c.kills += line.kills
+            c.deaths += line.deaths
+            c.pct_sum += line.pct
+            c.score_sum += line.score
+            c.wins += line.won is True
+            c.losses += line.won is False
+            c.mvps += line.place == 1
+            c.recent_pcts.append(line.pct)
+    return out
+
+
+def standing(name: str, table: dict[str, Career]) -> str:
+    """Where this player sits among every Fire player with enough raids, in words."""
+    mine = table.get(name.lower())
+    if not mine or mine.raids < MIN_CAREER_RAIDS:
+        return "too few raids on record to judge overall"
+    rated = sorted((c.rating for c in table.values() if c.raids >= MIN_CAREER_RAIDS), reverse=True)
+    rank = rated.index(mine.rating) + 1
+    share = rank / len(rated)
+    verdict = (
+        "one of Fire's best fighters" if share <= 0.2
+        else "a solid above-average fighter" if share <= 0.4
+        else "middle of the pack" if share <= 0.7
+        else "below average" if share <= 0.85
+        else "one of Fire's weakest fighters"
+    )
+    return f"{verdict} (#{rank} of {len(rated)} Fire players with {MIN_CAREER_RAIDS}+ raids)"
 
 
 def _when(raid: dict) -> str:
