@@ -82,6 +82,8 @@ def read_log_post(content: str, channel_id: int):
         label = "Drill"
     elif channel_id in config.MERIT_EVENT_CHANNEL_IDS:
         label = "Event"
+    elif channel_id in config.MERIT_TRAINING_CHANNEL_IDS:
+        label = "Training"
     else:
         return None
     # Chatter in these channels is ignored unless it uses the log format.
@@ -361,6 +363,7 @@ async def handle_message(bot: discord.Client, message: discord.Message) -> None:
     """Posts an approval card for a conclusion written in a watched channel."""
     if message.channel.id not in (
         config.MERIT_CONCLUSION_CHANNEL_IDS | config.MERIT_DRILL_CHANNEL_IDS | config.MERIT_EVENT_CHANNEL_IDS
+        | config.MERIT_TRAINING_CHANNEL_IDS
     ):
         return
     plan = await build_plan(bot, message)
