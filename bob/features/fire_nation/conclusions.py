@@ -76,13 +76,34 @@ _LABEL = re.compile(
 _LOG_LABEL_RE = re.compile(rf"\b(?:{_TRAINING_LABELS}|{_SPECTATOR_LABELS})\b", re.IGNORECASE)
 
 
-def read_log_post(content: str, channel_id: int):
-    """Like read_title, for a post in the drill or events channel — which has no "Concluded" title."""
+_MTR_SERVER = re.compile(r"\bMTR\b", re.IGNORECASE)
+
+
+def log_label(channel) -> str | None:
+    """"Drill" / "Event" / "Training" when this channel is one of the merit-log channels."""
+    channel_id = channel.id
     if channel_id in config.MERIT_DRILL_CHANNEL_IDS:
-        label = "Drill"
-    elif channel_id in config.MERIT_EVENT_CHANNEL_IDS:
-        label = "Event"
-    else:
+        return "Drill"
+    if channel_id in config.MERIT_EVENT_CHANNEL_IDS:
+        return "Event"
+    if channel_id in config.MERIT_TRAINING_CHANNEL_IDS:
+        return "Training"
+    # MTR's trainings channel is found by name, only inside the server whose
+    # name contains "MTR" — a "trainings" channel elsewhere never counts.
+    guild = getattr(channel, "guild", None)
+    if (
+        guild is not None
+        and _MTR_SERVER.search(guild.name or "")
+        and "trainings" in (getattr(channel, "name", "") or "").lower()
+    ):
+        return "Training"
+    return None
+
+
+def read_log_post(content: str, channel):
+    """Like read_title, for a post in a merit-log channel — which has no "Concluded" title."""
+    label = log_label(channel)
+    if label is None:
         return None
     # Chatter in these channels is ignored unless it uses the log format.
     if not any(_LABEL_FOUND(m) for m in _LABEL.finditer(content)):
@@ -207,7 +228,7 @@ async def build_plan(bot: discord.Client, message: discord.Message) -> Plan | No
     """Who gets what for this conclusion post, or None when it isn't one."""
     if message.guild is None or message.author.bot or not isinstance(message.author, discord.Member):
         return None
-    title = read_title(message.content) or read_log_post(message.content, message.channel.id)
+    title = read_title(message.content) or read_log_post(message.content, message.channel)
     if not title:
         return None
     merit_type, label, counted, title_text = title
@@ -359,9 +380,7 @@ class ConclusionButton(
 
 async def handle_message(bot: discord.Client, message: discord.Message) -> None:
     """Posts an approval card for a conclusion written in a watched channel."""
-    if message.channel.id not in (
-        config.MERIT_CONCLUSION_CHANNEL_IDS | config.MERIT_DRILL_CHANNEL_IDS | config.MERIT_EVENT_CHANNEL_IDS
-    ):
+    if message.channel.id not in config.MERIT_CONCLUSION_CHANNEL_IDS and log_label(message.channel) is None:
         return
     plan = await build_plan(bot, message)
     if plan is None or not plan.awards:
