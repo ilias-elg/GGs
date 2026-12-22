@@ -31,6 +31,7 @@ GUARD_ROLE = "guarddm"
 
 ROBLOX_PLACE_ID = 79669834155516
 RAID_CHANNEL_URL = "https://discord.com/channels/1528551123240095854/1554196255876452392"
+DEPLOYMENT_CHANNEL_ID = 1554196255876452392
 HR_CHANNEL_NAMES = ("high-rank", "highrank")
 
 _CODE_RE = re.compile(r"^[A-Za-z0-9_\-]{3,64}$")
@@ -240,7 +241,9 @@ async def _spam(alert_id: int, guild: discord.Guild, by: str, note: str | None, 
 
 async def post_deployment_link(guild: discord.Guild, code: str) -> bool:
     """Posts just the join link in the deployment channel. False when there is no such channel or the post failed."""
-    channel = next((c for c in guild.text_channels if "deploy" in _norm(c.name)), None)
+    channel = guild.get_channel(DEPLOYMENT_CHANNEL_ID) or next(
+        (c for c in guild.text_channels if "deploy" in _norm(c.name)), None
+    )
     if not channel:
         logger.warning("Raid alert: no deployment channel found to post the join link in")
         return False
