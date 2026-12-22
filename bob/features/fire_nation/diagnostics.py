@@ -157,9 +157,9 @@ def run_discord_checks(guild: discord.Guild, current_channel, intents: discord.I
             else (False, f"Missing server-wide: **{_human(lacking)}** → add them to the Archivist's role in Server Settings → Roles.")
         )
         lines.append(
-            (True, "Manage Roles: granted (needed for /createhr, /createadvisor, /createroyalty).")
+            (True, "Manage Roles: granted.")
             if me.guild_permissions.manage_roles
-            else (False, "Missing **Manage Roles** → /createhr, /createadvisor and /createroyalty will fail until it's added.")
+            else (False, "Missing **Manage Roles** — role creation will fail until it's added.")
         )
 
     # ── The channel this was run in (where Bob replies) ───────────────────────

@@ -18,19 +18,11 @@ from .paging import send_paged
 logger = logging.getLogger("discord")
 
 _MENTION = re.compile(r"<@!?(\d+)>")
-_MESSAGE_LINK = re.compile(
-    r"^https://(?:(?:canary|ptb)\.)?discord(?:app)?\.com/channels/(?:\d+|@me)/\d+/\d+/?(?:\?.*)?$"
-)
 
 
 def extract_mention_ids(text: str) -> list[int]:
     """Every unique user ID from a blob containing <@ID> or <@!ID> mentions."""
     return list(dict.fromkeys(int(m) for m in _MENTION.findall(text)))
-
-
-def is_discord_message_link(url: str) -> bool:
-    """True only for a real Discord message link (channels/<guild>/<channel>/<message>)."""
-    return bool(_MESSAGE_LINK.match(url.strip()))
 
 
 async def _fetch_member(guild: discord.Guild, user_id: int) -> discord.Member | None:
@@ -56,8 +48,6 @@ def _skipped_note(skipped: int) -> str:
 
 
 LEADERBOARD_PAGE_SIZE = 15
-MERIT_HISTORY_PAGE_SIZE = 10
-
 
 # board value → server-ID setting. The main board is every server together.
 BOARDS = {"main": None, "nf": "MERIT_NF_GUILD_ID", "el": "MERIT_EL_GUILD_ID"}
@@ -79,27 +69,6 @@ def build_leaderboard_embed(
         "\n" + "\n".join(lines),
         config.FIRE_RED,
         footer=f"FIRE NATION • MERIT SYSTEM • Page {page + 1}/{total_pages} • {len(rows)} total",
-    )
-    return embed
-
-
-def build_history_embed(target_tag: str, rows: list[dict], page: int, total_pages: int) -> discord.Embed:
-    start = page * MERIT_HISTORY_PAGE_SIZE
-    lines = []
-    for row in rows[start:start + MERIT_HISTORY_PAGE_SIZE]:
-        proof = row["proof_url"].strip()
-        if re.match(r"https?://", proof, re.IGNORECASE):
-            proof = f"[Proof of action]({proof})"
-        sign = "+" if row["amount"] > 0 else ""
-        lines.append(f"**{sign}{merit.fmt_amount(row['amount'])}**  •  {proof}  •  <t:{row['created_at']}:R>")
-    embed = discord.Embed(
-        title="FIRE NATION // MERIT HISTORY",
-        description=f"**PERSONNEL:** {target_tag}\n\n" + "\n".join(lines),
-        color=config.FIRE_ORANGE,
-        timestamp=datetime.now(timezone.utc),
-    )
-    embed.set_footer(
-        text=f"FIRE NATION • VERIFIED ACTION HISTORY • Page {page + 1}/{total_pages} • {len(rows)} total"
     )
     return embed
 
@@ -151,7 +120,7 @@ class ResetConfirmView(discord.ui.View):
 
 
 class MeritCommands(FireNationCog):
-    """/addmerit, /removemerit, /setmerit, /merits, /leaderboard, /merithistory, /resetdata, plus conclusion cards."""
+    """/addmerit, /removemerit, /setmerit, /merits, /leaderboard, /resetdata, plus conclusion cards."""
 
     async def cog_load(self) -> None:
         self.prune_departed.start()
@@ -185,176 +154,6 @@ class MeritCommands(FireNationCog):
     addmerit = app_commands.Group(
         name="addmerit", description="Award merits based on activity type.", guild_only=True
     )
-
-    async def _award_activity(
-        self,
-        interaction: discord.Interaction,
-        merit_type: str,
-        announcement: str,
-        proof: str,
-        host: discord.Member,
-        cohost: discord.Member | None,
-        activity: str | None = None,
-        spectators: str | None = None,
-    ) -> None:
-        """
-        exam / event — the host plus everyone pinged in the announcement;
-        co-hosts get +0.5. (Raid merits come only from the website's raid
-        results — see website_raids.py.) Pings on the announcement's Spectators
-        line, or in `spectators`, get merit.SPECTATOR_AMOUNT instead.
-        `activity` names what was actually run when it differs from the merit
-        type: a training is recorded with the event rules.
-        """
-        activity = activity or merit_type
-        await interaction.response.defer(ephemeral=True)
-        guild, actor = interaction.guild, interaction.user
-        try:
-            actor_rank = get_rank(actor)
-            merit.assert_can_award(actor_rank, merit_type)
-
-            proof = proof.strip()
-            if not is_discord_message_link(proof):
-                raise merit.MeritError(
-                    "Invalid proof URL. Please provide a valid Discord message link "
-                    "(right-click the conclusion message → Copy Message Link). It looks like "
-                    "`https://discord.com/channels/<guild_id>/<channel_id>/<message_id>`."
-                )
-            # Exams and trainings only count certain lines of the pasted post:
-            # passing an exam or winning a training round earns nothing.
-            _, mention_ids, spectator_ids = conclusions.split_counted(
-                announcement, conclusions.labels_for(activity)
-            )
-            spectator_ids += [
-                i for i in extract_mention_ids(spectators or "") if i not in mention_ids and i not in spectator_ids
-            ]
-            spectator_ids = [i for i in spectator_ids if i != host.id]
-            if activity not in conclusions.COUNTED_LINES and not mention_ids and not spectator_ids:
-                raise merit.MeritError(
-                    "No @mentions found in the announcement. Make sure you pasted the full conclusion text."
-                )
-            for lead, label in ((host, "host"), (cohost, "co-host")):
-                if lead is None:
-                    continue
-                if not isinstance(lead, discord.Member):
-                    raise merit.MeritError(f"The specified {label} is not currently in the server.")
-                merit.assert_not_protected_owner(actor_rank, lead.id)
-
-            recipients = await _fetch_members(guild, mention_ids + spectator_ids)
-            mentioned_count = len(recipients)
-            for m in recipients:
-                merit.assert_not_protected_owner(actor_rank, m.id)
-            if cohost and cohost.id == host.id:
-                cohost = None
-            # The host always receives the merit, tagged in the announcement or not.
-            if all(m.id != host.id for m in recipients):
-                recipients.append(host)
-            # Only members of the home server earn merits; anyone else is left out.
-            in_home = [m for m in recipients if await merit.in_home_server(self.bot, m.id)]
-            outside = len(recipients) - len(in_home)
-            recipients = in_home
-            if cohost and all(m.id != cohost.id for m in recipients) and not await merit.in_home_server(self.bot, cohost.id):
-                cohost = None
-                outside += 1
-            if not recipients:
-                raise merit.MeritError("Nobody named in this award is in the military server.")
-
-            amount = merit.fixed_merit_amount(merit_type)
-            label = activity.capitalize()
-            watching = frozenset(spectator_ids)
-            awards = [(m, merit.SPECTATOR_AMOUNT if m.id in watching else amount) for m in recipients]
-            spectator_count = sum(1 for m in recipients if m.id in watching)
-            # The co-host bonus is extra: it stacks with the participant merit
-            # they get from being pinged in the announcement.
-            if cohost:
-                awards.append((cohost, merit.COHOST_BONUS_AMOUNT))
-            await merit.record_awards(guild.id, awards, proof, actor)
-            await merit.audit_award(
-                self.bot, awards, label, actor, proof, host=host, cohost=cohost, spectators=watching
-            )
-
-            outside_note = (
-                f"\n• **{outside}** left out — not in the military server." if outside else ""
-            )
-            exam_note = ""
-            if activity in conclusions.COUNTED_LINES:
-                exam_note = f"\n• Only the {conclusions.COUNTED_LINES[activity][1]} lines were counted."
-                if not mention_ids and not spectator_ids:
-                    exam_note += " No pings were found on those lines, so only the host was credited."
-            cohost_note = ""
-            if cohost:
-                pinged = any(m.id == cohost.id for m in recipients)
-                cohost_note = (
-                    f"\n• **Co-host:** {cohost} — **+{merit.fmt_amount(merit.COHOST_BONUS_AMOUNT)}** bonus"
-                    + ("" if pinged else " only (not pinged in the announcement, so no participant merit)")
-                )
-            participants = len(recipients) - spectator_count
-            spectator_note = (
-                f"\n• **{spectator_count}** spectator{'' if spectator_count == 1 else 's'} — "
-                f"**+{merit.fmt_amount(merit.SPECTATOR_AMOUNT)}** each"
-                if spectator_count else ""
-            )
-            await interaction.edit_original_response(content=(
-                f"Recorded **+{merit.fmt_amount(amount)}** {label} merit{merit.plural(amount)} for "
-                f"**{participants}** member{'' if participants == 1 else 's'} (Host: {host})"
-                f"{_skipped_note(len(mention_ids) + len(spectator_ids) - mentioned_count)} — logged for owners."
-                f"{spectator_note}{outside_note}{cohost_note}{exam_note}\n• **Proof:** <{proof}>"
-            ))
-        except merit.MeritError as e:
-            logger.warning(f"Merit award rejected for {actor.id}: {e}")
-            await interaction.edit_original_response(content=f"Could not record the award: {e}")
-
-    @addmerit.command(name="exam", description="Award 1 merit to the host, co-host, guards and spectators. Paste the conclusion.")
-    @app_commands.describe(
-        announcement="Paste the full exam conclusion — Co-host, Guards and Spectators are counted, not Passed.",
-        proof="Discord message link as proof",
-        host="The host who ran this exam — receives the merit.",
-        cohost="Optional co-host — gets an extra 0.5 on top of their participant merit.",
-        spectators="Optional: @mention spectators not already on the post's Spectators line — 1 merit each.",
-    )
-    # Option names are deliberately not plain words like "host" or "proof":
-    # Discord's command box treats "<option name>:" anywhere in pasted text as
-    # the start of that option, so an announcement containing "co-host: @x"
-    # used to get split across the fields.
-    @app_commands.rename(host="hosted_by", cohost="cohosted_by", proof="proof_link", spectators="spectated_by")
-    async def addmerit_exam(
-        self, interaction: discord.Interaction, announcement: str, proof: str,
-        host: discord.Member, cohost: discord.Member | None = None, spectators: str | None = None,
-    ) -> None:
-        await self._award_activity(interaction, "exam", announcement, proof, host, cohost, spectators=spectators)
-
-    @addmerit.command(
-        name="training", description="Award 1 merit to the host, co-host, attendees and spectators. Paste the conclusion."
-    )
-    @app_commands.describe(
-        announcement="Paste the full training conclusion — Co-host, Attendees and Spectators are counted.",
-        proof="Discord message link as proof",
-        host="The host who ran this training — receives the merit.",
-        cohost="Optional co-host — gets an extra 0.5 on top of their participant merit.",
-        spectators="Optional: @mention spectators not already on the post's Spectators line — 1 merit each.",
-    )
-    @app_commands.rename(host="hosted_by", cohost="cohosted_by", proof="proof_link", spectators="spectated_by")
-    async def addmerit_training(
-        self, interaction: discord.Interaction, announcement: str, proof: str,
-        host: discord.Member, cohost: discord.Member | None = None, spectators: str | None = None,
-    ) -> None:
-        await self._award_activity(
-            interaction, "event", announcement, proof, host, cohost, activity="training", spectators=spectators
-        )
-
-    @addmerit.command(name="event", description="Award 1 merit to all participants and spectators. Paste the conclusion.")
-    @app_commands.describe(
-        announcement="Paste the full event conclusion — every @mention is extracted automatically.",
-        proof="Discord message link as proof",
-        host="The host who ran this event — receives the merit.",
-        cohost="Optional co-host — gets an extra 0.5 on top of their participant merit.",
-        spectators="Optional: @mention spectators not already on the post's Spectators line — 1 merit each.",
-    )
-    @app_commands.rename(host="hosted_by", cohost="cohosted_by", proof="proof_link", spectators="spectated_by")
-    async def addmerit_event(
-        self, interaction: discord.Interaction, announcement: str, proof: str,
-        host: discord.Member, cohost: discord.Member | None = None, spectators: str | None = None,
-    ) -> None:
-        await self._award_activity(interaction, "event", announcement, proof, host, cohost, spectators=spectators)
 
     @addmerit.command(
         name="bonus", description="Award 0.1–50 bonus merits to one or more members. HR and above only."
@@ -465,7 +264,7 @@ class MeritCommands(FireNationCog):
             logger.warning(f"Merit set rejected for {actor.id}: {e}")
             await interaction.edit_original_response(content=f"Could not set merits: {e}")
 
-    # ── /merits, /leaderboard, /merithistory ─────────────────────────────────
+    # ── /merits, /leaderboard ─────────────────────────────────
 
     def _division_guild_id(self, division: str) -> int:
         """
@@ -549,27 +348,6 @@ class MeritCommands(FireNationCog):
     async def leaderboard(self, interaction: discord.Interaction, board: str = "current", division: str = "main") -> None:
         await interaction.response.defer()
         await self._send_leaderboard(interaction, all_time=board == "all_time", division=division)
-
-    @app_commands.command(name="merithistory", description="View a member's recent merit awards.")
-    @app_commands.guild_only()
-    @app_commands.describe(user="The member whose history to view.")
-    async def merithistory(self, interaction: discord.Interaction, user: discord.User | None = None) -> None:
-        await interaction.response.defer(ephemeral=True)
-        try:
-            merit.assert_can_view_history(get_rank(interaction.user))
-        except merit.MeritError as e:
-            await interaction.edit_original_response(content=str(e))
-            return
-
-        target = user or interaction.user
-        history = await merit.get_member_history(target.id)
-        if not history:
-            await interaction.edit_original_response(content=f"No merit history found for **{target}**.")
-            return
-        await send_paged(
-            interaction, len(history), MERIT_HISTORY_PAGE_SIZE,
-            lambda page, total: build_history_embed(str(target), history, page, total),
-        )
 
     # ── /resetdata ───────────────────────────────────────────────────────────
 

@@ -645,11 +645,10 @@ async def _get_merit_history(args: dict, message: discord.Message, actor_rank: s
     history = await merit.get_member_history(target.id)
     if not history:
         return f"No merit history found for {target}."
-    # Matches the tool description ("10 most recent") — /merithistory pages
-    # through the full list.
+    # Matches the tool description ("10 most recent").
     recent = history[:10]
     more = (
-        f"\n…and {len(history) - len(recent)} older entries — use /merithistory for the full list."
+        f"\n…and {len(history) - len(recent)} older entries."
         if len(history) > len(recent)
         else ""
     )

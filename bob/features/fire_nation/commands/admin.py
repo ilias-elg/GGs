@@ -19,70 +19,11 @@ logger = logging.getLogger("discord")
 
 
 class AdminCommands(FireNationCog):
-    """Rank roles, the knowledge base, the access list, /cleanup and /diagnostics."""
+    """The knowledge base, the access list, /cleanup and /diagnostics."""
 
     @commands.Cog.listener()
     async def on_ready(self) -> None:
         await presence.start(self.bot)
-
-    # ── /createhr, /createadvisor, /createroyalty ────────────────────────────
-
-    async def _create_rank_role(
-        self, interaction: discord.Interaction, role_name: str, allowed: bool, denial: str, assign_to: str
-    ) -> None:
-        if not allowed:
-            await interaction.response.send_message(denial, ephemeral=True)
-            return
-        await interaction.response.defer(ephemeral=True)
-        existing = discord.utils.get(interaction.guild.roles, name=role_name)
-        if existing:
-            await interaction.edit_original_response(
-                content=f"The {role_name} role already exists: {existing.mention}. The Archivist will recognize it."
-            )
-            return
-        try:
-            role = await interaction.guild.create_role(
-                name=role_name,
-                permissions=discord.Permissions.none(),
-                reason=f"{role_name} rank created by an authorized administrator",
-            )
-        except discord.HTTPException as e:
-            logger.warning(f"{role_name} role creation failed for {interaction.user.id}: {e}")
-            await interaction.edit_original_response(content=f"Could not create the {role_name} role: {e}")
-            return
-        await interaction.edit_original_response(
-            content=f"Created {role.mention} with no elevated Discord permissions. Assign it to {assign_to}."
-        )
-
-    @app_commands.command(name="createhr", description="Create the HR rank role with no elevated Discord permissions.")
-    @app_commands.guild_only()
-    async def createhr(self, interaction: discord.Interaction) -> None:
-        await self._create_rank_role(
-            interaction, config.HR_ROLE_NAME, rank_at_least(interaction.user, "royalty"),
-            "Access Denied — Royalty and above only.", "HR members",
-        )
-
-    @app_commands.command(
-        name="createadvisor",
-        description="Create the Advisor rank role (above HR) with no elevated Discord permissions.",
-    )
-    @app_commands.guild_only()
-    async def createadvisor(self, interaction: discord.Interaction) -> None:
-        await self._create_rank_role(
-            interaction, config.ADVISOR_ROLE_NAME, rank_at_least(interaction.user, "royalty"),
-            "Access Denied — Royalty and above only.", "Advisors",
-        )
-
-    @app_commands.command(
-        name="createroyalty",
-        description="Create the Royalty role (between Fire Lord and Advisor) with no permissions.",
-    )
-    @app_commands.guild_only()
-    async def createroyalty(self, interaction: discord.Interaction) -> None:
-        await self._create_rank_role(
-            interaction, config.ROYALTY_ROLE_NAME, can_manage(interaction.user),
-            "Only the Owner or Fire Lord can create the Royalty role.", "Royalty members",
-        )
 
     # ── /addknowledge, /reloadknowledge ──────────────────────────────────────
 

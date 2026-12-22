@@ -43,10 +43,12 @@ COMMAND_SCHEMAS = [
         {"all_time": {"type": "boolean", "description": "true for the all-time board."},
          "limit": {"type": "integer", "description": "How many rows, default 15, max 40."}}),
     _fn("raid_alert", "Sends the raid alert: DMs everyone with the raid roles and calls the voice channel. HR and above. Same as /raidalert.",
-        {"note": {**_STR, "description": "Optional short detail, e.g. where to join. Max 200 chars."}}),
+        {"mode": {**_STR, "enum": ["raided", "raiding"], "description": "raided = we are being raided (default); raiding = Fire Nation is about to raid."},
+         "ps_code": {**_STR, "description": "Optional private server code; becomes a join button."},
+         "note": {**_STR, "description": "Optional short detail, e.g. where to join. Max 200 chars."}}),
     _fn("chat_switch", "Turns his own conversation on or off, or reports whether it is on. Owner / Fire Lord only. Same as /chat.",
         {"state": {**_STR, "enum": ["on", "off", "status"]}}, ["state"]),
-    _fn("create_rank_role", "Creates the HR, Advisor or Royalty rank role with no Discord permissions. Same as /createhr, /createadvisor, /createroyalty.",
+    _fn("create_rank_role", "Creates the HR, Advisor or Royalty rank role with no Discord permissions. ",
         {"rank": {**_STR, "enum": ["hr", "advisor", "royalty"]}}, ["rank"]),
     _fn("add_knowledge", "Adds an entry to the Fire Nation knowledge base. HR and above. Same as /addknowledge.",
         {"entry": {**_STR, "description": "The text to remember."}, "keywords": {**_STR, "description": "Optional comma-separated trigger words."}},
@@ -152,7 +154,12 @@ async def execute_command_tool(name: str, args: dict, ctx: dict) -> dict:
             if not rank_at_least(author, "hr"):
                 return _deny("HR and above can call a raid alert.")
             note = " ".join(str(args.get("note") or "").split())[:200] or None
-            sent, spam, failed = await alerts.start_raid_alert(guild, author, note)
+            mode = "raiding" if args.get("mode") == "raiding" else "raided"
+            code = alerts.parse_ps_code(str(args.get("ps_code") or "")) if args.get("ps_code") else None
+            sent, spam, failed = await alerts.start_raid_alert(guild, author, note, mode=mode, code=code)
+            if mode == "raiding":
+                return {"success": True, "result": f"Raiding alert sent. {sent} DM'd once, {spam} on repeat."
+                        + (f" {failed} had DMs closed." if failed else "")}
             alerts.schedule_voice_call(bot, vm)
             text = f"Alert sent. {sent} DM'd once, {spam} on repeat (every 2 min, up to 30 min)."
             if failed:
