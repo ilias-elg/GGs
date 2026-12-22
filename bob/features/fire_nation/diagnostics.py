@@ -186,11 +186,6 @@ def run_discord_checks(guild: discord.Guild, current_channel, intents: discord.I
                 "Audit log", log_channel, me, ["view_channel", "send_messages", "embed_links"],
                 "post merit audit logs",
             ))
-            lines.append(
-                (True, "Audit log: can @everyone (used to flag Bonus awards over 3).")
-                if log_channel.permissions_for(me).mention_everyone
-                else (False, "Audit log: missing **Mention Everyone** → the @everyone alert for large Bonus awards won't actually ping anyone.")
-            )
 
     # ── Voice channels ────────────────────────────────────────────────────────
     voice_perms = ["view_channel", "connect", "speak"]
