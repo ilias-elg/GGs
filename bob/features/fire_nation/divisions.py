@@ -23,8 +23,7 @@ DIVISIONS = {
     "main": Division("main", "FIRE NATION", "fire.png"),
     "nf": Division("nf", "NORTHERN FLEET", "nf.png"),
     "el": Division("el", "EASTERN LEGION", "el.png"),
-    # No logo has been uploaded for MTR: it uses its server's icon, else the Fire Nation flame.
-    "mtr": Division("mtr", "MILITARY TRAINING REGIMENT", "fire.png"),
+    "mtr": Division("mtr", "MILITARY TRAINING REGIMENT", "mtr.png"),
 }
 
 _MTR_NAME = re.compile(r"\bMTR\b", re.IGNORECASE)
@@ -75,10 +74,7 @@ def big_embed(
         timestamp=datetime.now(timezone.utc),
     )
     files: list[discord.File] = []
-    if key == "mtr" and guild is not None and guild.icon is not None:
-        embed.set_thumbnail(url=guild.icon.url)
-    else:
-        embed.set_thumbnail(url=f"attachment://{division.logo}")
-        files.append(logo_file(key))
+    embed.set_thumbnail(url=f"attachment://{division.logo}")
+    files.append(logo_file(key))
     embed.set_footer(text=footer or "FIRE NATION • OWNER AUDIT CHANNEL")
     return embed, files
