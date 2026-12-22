@@ -2,7 +2,6 @@
 
 import logging
 import re
-from pathlib import Path
 from datetime import datetime, time, timezone
 
 import discord
@@ -11,7 +10,7 @@ from discord.ext import commands, tasks
 
 import config
 
-from .. import conclusions, merit
+from .. import conclusions, divisions, merit
 from ..ranks import can_manage, get_rank
 from .base import FireNationCog
 from .paging import send_paged
@@ -60,36 +59,26 @@ LEADERBOARD_PAGE_SIZE = 15
 MERIT_HISTORY_PAGE_SIZE = 10
 
 
-LOGO_DIR = Path(__file__).resolve().parents[4] / "assets" / "logos"
-# board value → (logo file, title, server-ID setting). The main board is every server together.
-BOARDS = {
-    "main": ("fire.png", "FIRE NATION // MERIT COMMAND", None),
-    "nf": ("nf.png", "NORTHERN FLEET [NF] // MERIT COMMAND", "MERIT_NF_GUILD_ID"),
-    "el": ("el.png", "EASTERN LEGION [EL] // MERIT COMMAND", "MERIT_EL_GUILD_ID"),
-}
+# board value → server-ID setting. The main board is every server together.
+BOARDS = {"main": None, "nf": "MERIT_NF_GUILD_ID", "el": "MERIT_EL_GUILD_ID"}
 
 
 def build_leaderboard_embed(
     rows: list[dict], page: int, total_pages: int, all_time: bool = False, division: str = "main"
 ) -> discord.Embed:
-    logo, title, _ = BOARDS[division]
     start = page * LEADERBOARD_PAGE_SIZE
+    medals = {1: "🥇", 2: "🥈", 3: "🥉"}
     lines = [
-        f"**{start + i + 1:02d}**  {row['member_tag'][:45]}  —  **{merit.fmt_amount(row['total'])}**"
+        f"{medals.get(start + i + 1, f'`{start + i + 1:02d}`')}  **{row['member_tag'][:45]}**  —  "
+        f"**{merit.fmt_amount(row['total'])}**"
         for i, row in enumerate(rows[start:start + LEADERBOARD_PAGE_SIZE])
     ]
-    embed = discord.Embed(
-        title=title,
-        description=(
-            ("**ALL-TIME PERSONNEL RANKING**" if all_time else "**CURRENT PERSONNEL RANKING**")
-            + "\n\n" + "\n".join(lines)
-        ),
-        color=config.FIRE_RED,
-        timestamp=datetime.now(timezone.utc),
-    )
-    embed.set_thumbnail(url=f"attachment://{logo}")
-    embed.set_footer(
-        text=f"FIRE NATION • MERIT SYSTEM • Page {page + 1}/{total_pages} • {len(rows)} total • AUTHORIZED PERSONNEL ONLY"
+    embed, _ = divisions.big_embed(
+        division,
+        "ALL-TIME LEADERBOARD" if all_time else "CURRENT LEADERBOARD",
+        "\n" + "\n".join(lines),
+        config.FIRE_RED,
+        footer=f"FIRE NATION • MERIT SYSTEM • Page {page + 1}/{total_pages} • {len(rows)} total",
     )
     return embed
 
@@ -484,7 +473,7 @@ class MeritCommands(FireNationCog):
         see it — more reliable than a hand-copied server ID, which can get
         rounded — otherwise the configured ID.
         """
-        setting = BOARDS[division][2]
+        setting = BOARDS[division]
         configured = getattr(config, setting)
         channels = config.MERIT_EVENT_CHANNEL_IDS if division == "nf" else config.MERIT_DRILL_CHANNEL_IDS
         for channel_id in channels:
@@ -501,7 +490,7 @@ class MeritCommands(FireNationCog):
     async def _send_leaderboard(
         self, interaction: discord.Interaction, all_time: bool = False, division: str = "main"
     ) -> None:
-        logo, _, setting = BOARDS[division]
+        setting = BOARDS[division]
         guild_id = self._division_guild_id(division) if setting else None
         if setting and not guild_id:
             await interaction.edit_original_response(content=f"The {division.upper()} server isn't set up yet ({setting}).")
@@ -515,7 +504,7 @@ class MeritCommands(FireNationCog):
         await send_paged(
             interaction, len(rows), LEADERBOARD_PAGE_SIZE,
             lambda page, total: build_leaderboard_embed(rows, page, total, all_time, division),
-            files=[discord.File(LOGO_DIR / logo, filename=logo)],
+            files=[divisions.logo_file(division)],
         )
 
     @app_commands.command(name="merits", description="View a member's merit total or the full leaderboard.")
