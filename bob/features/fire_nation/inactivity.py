@@ -271,12 +271,14 @@ async def audit(
     channel = await merit._fetch_log_channel(bot)
     if not channel or not members:
         return
-    embed = merit._audit_embed(title, f"**{len(members)}** member{'' if len(members) == 1 else 's'}. {note}".strip(), config.FIRE_RED)
+    embed, files = merit._audit_embed(
+        title, f"### {len(members)} member{'' if len(members) == 1 else 's'}\n{note}".strip(), config.FIRE_RED
+    )
     lines = [f"{m.mention} {discord.utils.escape_markdown(str(m))}" for m in members]
     for index, chunk in enumerate(merit._chunk_lines(lines)[:20]):
         embed.add_field(name="Members" if index == 0 else "​", value=chunk, inline=False)
     embed.add_field(name="Authorized by", value=merit._who(actor), inline=True)
     try:
-        await channel.send(embed=embed)
+        await channel.send(embed=embed, files=files)
     except discord.HTTPException as e:
         logger.error(f"Inactivity audit log send failed: {e}")

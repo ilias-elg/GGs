@@ -264,16 +264,18 @@ async def build_plan(bot: discord.Client, raid: dict, feed: dict) -> RaidPlan | 
     return plan
 
 
-def card(plan: RaidPlan, heading: str, color: int) -> discord.Embed:
+def card(plan: RaidPlan, heading: str, color: int) -> tuple[discord.Embed, list[discord.File]]:
     raid = plan.raid
     total = sum(a for _, a in plan.awards)
     minutes = int(raid.get("durationSeconds") or 0) // 60
-    embed = merit._audit_embed(
+    embed, files = merit._audit_embed(
         heading,
-        f"**{plan.title}**\n{raid.get('gamemode') or 'Raid'} · {minutes}m · "
+        f"### {plan.title}\n"
+        f"## {merit.fmt_amount(total)} merit{merit.plural(total)} · "
+        f"{len(plan.awards)} member{'' if len(plan.awards) == 1 else 's'}\n"
+        f"{raid.get('gamemode') or 'Raid'} · {minutes}m · "
         f"{ATTENDANCE_AMOUNT} for attending" + (f" + {WIN_AMOUNT} for the win" if fire_won(raid) else "") + " · "
-        f"<t:{_timestamp(raid)}:f>\n**{len(plan.awards)}** member{'' if len(plan.awards) == 1 else 's'} · "
-        f"**{merit.fmt_amount(total)}** merit{merit.plural(total)} in total",
+        f"<t:{_timestamp(raid)}:f>",
         color,
     )
     lines = [
@@ -290,7 +292,7 @@ def card(plan: RaidPlan, heading: str, color: int) -> discord.Embed:
             inline=False,
         )
     embed.add_field(name="Proof", value=f"[Raid results]({proof_url(raid['id'])})", inline=True)
-    return embed
+    return embed, files
 
 
 def _timestamp(raid: dict) -> int:
@@ -318,11 +320,16 @@ class WebsiteRaidButton(
     async def from_custom_id(cls, interaction: discord.Interaction, item: discord.ui.Button, match: re.Match):
         return cls(match["action"], match["raid"])
 
-    async def _close(self, interaction: discord.Interaction, note: str, embed: discord.Embed | None = None) -> None:
-        embed = embed or (interaction.message.embeds[0] if interaction.message.embeds else None)
+    async def _close(
+        self, interaction: discord.Interaction, note: str, card: tuple[discord.Embed, list[discord.File]] | None = None
+    ) -> None:
+        embed, files = card or (interaction.message.embeds[0] if interaction.message.embeds else None, [])
         if embed:
             embed.add_field(name="Outcome", value=note, inline=False)
-            await interaction.edit_original_response(embed=embed, view=None)
+            if files:
+                await interaction.edit_original_response(embed=embed, view=None, attachments=files)
+            else:
+                await interaction.edit_original_response(embed=embed, view=None)
         else:
             await interaction.edit_original_response(content=note, view=None)
 
@@ -455,7 +462,8 @@ async def _offer_new_raids(bot: discord.Client, feed: dict) -> tuple[int, bool]:
             view.add_item(WebsiteRaidButton("approve", raid["id"]))
             view.add_item(WebsiteRaidButton("reject", raid["id"]))
             try:
-                await channel.send(embed=card(plan, "Website raid — awaiting approval", config.FIRE_RED), view=view)
+                embed, files = card(plan, "Raid — awaiting approval", config.FIRE_RED)
+                await channel.send(embed=embed, files=files, view=view)
                 posted += 1
                 from . import raid_roast
                 raid_roast.schedule(bot, raid, feed)  # roasts and praise follow in the military general chat
