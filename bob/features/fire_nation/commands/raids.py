@@ -10,6 +10,7 @@ from discord.ext import commands, tasks
 import config
 
 from .. import merit, website_raids
+from .. import raid_roast
 from ..ranks import get_rank, rank_at_least
 from .base import FireNationCog
 
@@ -29,9 +30,18 @@ class RaidResultsCommands(FireNationCog):
 
     async def cog_load(self) -> None:
         self.bot.add_dynamic_items(website_raids.WebsiteRaidButton)
+        self._resume_task = asyncio.create_task(self._resume_roasts())
         if config.RAID_RESULTS_API_URL and config.RAID_RESULTS_POLL_SECONDS > 0:
             self.fallback_check.change_interval(seconds=max(600, config.RAID_RESULTS_POLL_SECONDS))
             self.fallback_check.start()
+
+    async def _resume_roasts(self) -> None:
+        """After a restart, carry on with after-raid roasts that were waiting or half done."""
+        try:
+            await self.bot.wait_until_ready()
+            await raid_roast.resume(self.bot)
+        except Exception as e:
+            logger.error(f"Resuming after-raid roasts failed: {e}", exc_info=True)
 
     async def cog_unload(self) -> None:
         self.fallback_check.cancel()
