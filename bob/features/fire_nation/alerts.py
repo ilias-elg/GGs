@@ -216,12 +216,16 @@ class NoButton(discord.ui.DynamicItem[discord.ui.Button], template=r"raidno:(?P<
         await _answer(interaction, self.alert_id, False)
 
 
+_dm_slots = asyncio.Semaphore(10)  # at most 10 DMs in flight, so a big alert doesn't hammer Discord
+
+
 async def _dm(member: discord.Member, **kwargs) -> bool:
-    try:
-        await member.send(**kwargs)
-        return True
-    except (discord.Forbidden, discord.HTTPException):
-        return False
+    async with _dm_slots:
+        try:
+            await member.send(**kwargs)
+            return True
+        except (discord.Forbidden, discord.HTTPException):
+            return False
 
 
 async def _spam(alert_id: int, guild: discord.Guild, by: str, note: str | None, targets: list[discord.Member],
