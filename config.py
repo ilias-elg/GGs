@@ -150,7 +150,7 @@ MERIT_CONCLUSION_CHANNEL_IDS: frozenset[int] = _id_set("MERIT_CONCLUSION_CHANNEL
 MERIT_NF_GUILD_ID: int = int(_first_env("MERIT_NF_GUILD_ID") or 1548830086827090000)
 MERIT_EL_GUILD_ID: int = int(_first_env("MERIT_EL_GUILD_ID") or 1529805326994509967)
 MERIT_DRILL_CHANNEL_IDS: frozenset[int] = _id_set("MERIT_DRILL_CHANNEL_IDS") or frozenset({1529805328865296421})  # EL
-# MTR server's trainings channel. Same format; empty until its channel ID is set.
+# MTR trainings channel. Found automatically (a "trainings" channel in the server named MTR); set the ID only to override.
 MERIT_TRAINING_CHANNEL_IDS: frozenset[int] = _id_set("MERIT_TRAINING_CHANNEL_IDS")
 MERIT_EVENT_CHANNEL_IDS: frozenset[int] = _id_set("MERIT_EVENT_CHANNEL_IDS") or frozenset({1548830091306467345})  # NF
 # The Fire Nation website's raid results feed. Each new raid Fire fought in
