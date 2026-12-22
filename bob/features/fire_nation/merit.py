@@ -15,6 +15,8 @@ import discord
 
 import config
 
+from . import divisions
+
 from .ranks import RANK_ORDER, is_protected_owner
 
 logger = logging.getLogger("discord")
@@ -523,15 +525,11 @@ async def _fetch_log_channel(bot: discord.Client):
     return channel
 
 
-def _audit_embed(title: str, description: str, color: int) -> discord.Embed:
-    embed = discord.Embed(
-        title=title,
-        description=description,
-        color=color,
-        timestamp=datetime.now(timezone.utc),
-    )
-    embed.set_footer(text="FIRE NATION • OWNER AUDIT CHANNEL")
-    return embed
+def _audit_embed(
+    headline: str, details: str, color: int, division: str = "main", guild: discord.Guild | None = None
+) -> tuple[discord.Embed, list[discord.File]]:
+    """A log embed: the division's name and the key fact in big text, its logo top right. Returns it with the files to send."""
+    return divisions.big_embed(division, headline, details, color, guild=guild)
 
 
 def _who(user: discord.abc.User) -> str:
@@ -572,6 +570,7 @@ async def audit_award(
     cohost: discord.Member | None = None,
     reason: str | None = None,
     spectators: set[int] | frozenset[int] = frozenset(),
+    division: str | None = None,
 ) -> None:
     """One embed per action: who got how much in total, with the host, co-host and spectators marked."""
     channel = await _fetch_log_channel(bot)
@@ -597,11 +596,13 @@ async def audit_award(
     )
     grand_total = sum(totals.values())
     count = len(totals)
-    embed = _audit_embed(
+    guild = getattr(actor, "guild", None) or getattr(next(iter(members.values())), "guild", None)
+    embed, files = _audit_embed(
         f"{merit_type} merits recorded",
-        f"**{count}** member{'' if count == 1 else 's'} · "
-        f"**{fmt_amount(grand_total)}** merit{plural(grand_total)} in total",
+        f"### {fmt_amount(grand_total)} merit{plural(grand_total)} · {count} member{'' if count == 1 else 's'}",
         config.FIRE_ORANGE,
+        division or divisions.division_of(guild),
+        guild,
     )
     for index, chunk in enumerate(_chunk_lines([line(i) for i in order])[:20]):
         embed.add_field(name="Recipients" if index == 0 else "​", value=chunk, inline=False)
@@ -612,7 +613,7 @@ async def audit_award(
         embed.add_field(name="Proof", value=f"[Open the message]({proof_url})", inline=True)
 
     try:
-        await channel.send(embed=embed)
+        await channel.send(embed=embed, files=files)
         # Ping @everyone when a Bonus of more than 3 is awarded — flags it for owner review
         largest = max(totals.values())
         if merit_type == "Bonus" and largest > 3:
@@ -636,15 +637,18 @@ async def audit_removal(
     if not channel:
         return
 
-    embed = _audit_embed(
+    guild = getattr(target, "guild", None)
+    embed, files = _audit_embed(
         "Merits removed",
-        f"`-{fmt_amount(amount):<3}` {_who(target)}",
+        f"### -{fmt_amount(amount)} merit{plural(amount)}\n{_who(target)}",
         config.FIRE_RED,
+        divisions.division_of(guild),
+        guild,
     )
     embed.add_field(name="Reason", value=reason[:1024], inline=False)
     embed.add_field(name="Authorized by", value=_who(actor), inline=True)
     try:
-        await channel.send(embed=embed)
+        await channel.send(embed=embed, files=files)
     except discord.HTTPException as e:
         logger.error(f"Merit removal audit log send failed: {e}")
 
@@ -655,15 +659,18 @@ async def audit_set(
     channel = await _fetch_log_channel(bot)
     if not channel:
         return
-    embed = _audit_embed(
+    guild = getattr(target, "guild", None)
+    embed, files = _audit_embed(
         "Merit total set",
-        f"{_who(target)}\n`{fmt_amount(old)}` → `{fmt_amount(new)}`",
+        f"### {fmt_amount(old)} → {fmt_amount(new)}\n{_who(target)}",
         config.FIRE_RED,
+        divisions.division_of(guild),
+        guild,
     )
     embed.add_field(name="Reason", value=reason[:1024], inline=False)
     embed.add_field(name="Authorized by", value=_who(actor), inline=True)
     try:
-        await channel.send(embed=embed)
+        await channel.send(embed=embed, files=files)
     except discord.HTTPException as e:
         logger.error(f"Merit set audit log send failed: {e}")
 
@@ -673,9 +680,9 @@ async def audit_prune(bot: discord.Client, departed: list[dict]) -> None:
     if not channel:
         return
     count = len(departed)
-    embed = _audit_embed(
-        "Departed members taken off the leaderboard",
-        f"**{count}** member{'' if count == 1 else 's'} no longer in the server · records archived",
+    embed, files = _audit_embed(
+        "Departed members removed",
+        f"### {count} member{'' if count == 1 else 's'} left the server · records archived",
         config.FIRE_RED,
     )
     lines = [
@@ -685,7 +692,7 @@ async def audit_prune(bot: discord.Client, departed: list[dict]) -> None:
     for index, chunk in enumerate(_chunk_lines(lines)[:20]):
         embed.add_field(name="Final totals" if index == 0 else "​", value=chunk, inline=False)
     try:
-        await channel.send(embed=embed)
+        await channel.send(embed=embed, files=files)
     except discord.HTTPException as e:
         logger.error(f"Merit cleanup audit log send failed: {e}")
 
