@@ -32,8 +32,6 @@ GUARD_ROLE = "guarddm"
 ROBLOX_PLACE_ID = 79669834155516
 RAID_CHANNEL_URL = "https://discord.com/channels/1528551123240095854/1554196255876452392"
 DEPLOYMENT_CHANNEL_ID = 1554196255876452392
-HR_CHANNEL_ID = 1528555314998149231
-HR_CHANNEL_NAMES = ("high-rank", "highrank")
 
 _CODE_RE = re.compile(r"^[A-Za-z0-9_\-]{3,64}$")
 _LINK_CODE_RE = re.compile(r"(?:launchData|privateServerLinkCode)=([A-Za-z0-9_\-]+)")
@@ -69,25 +67,10 @@ def _link_view(code: str | None, channel_url: str | None = None, channel_label: 
 
 
 class _Alert:
-    """Who got an alert and how they answered. Kept in memory only."""
+    """The private server code of a recent alert, so the "coming" reply can keep the join button. Memory only."""
 
-    def __init__(self, guild_id: int, mode: str, code: str | None, targets: list[discord.Member]) -> None:
-        self.guild_id = guild_id
-        self.mode = mode
+    def __init__(self, code: str | None) -> None:
         self.code = code
-        self.names = {m.id: m.display_name for m in targets}
-        self.answers: dict[int, bool] = {}  # user id -> coming?
-
-    def summary(self) -> str:
-        coming = [self.names.get(u, str(u)) for u, ok in self.answers.items() if ok]
-        no = [self.names.get(u, str(u)) for u, ok in self.answers.items() if not ok]
-        waiting = [n for u, n in self.names.items() if u not in self.answers]
-        fmt = lambda xs: ", ".join(xs) if xs else "nobody"  # noqa: E731
-        return (
-            f"✅ Coming ({len(coming)}): {fmt(coming)}\n"
-            f"❌ Can't come ({len(no)}): {fmt(no)}\n"
-            f"⏳ No answer yet ({len(waiting)}): {fmt(waiting)}"
-        )
 
 
 # alert id -> state. Only the newest few are kept.
@@ -146,42 +129,16 @@ class AckView(discord.ui.View):
             self.add_item(discord.ui.Button(label="Go to raid channel", url=channel_url))
 
 
-def _find_hr_channel(bot: discord.Client, guild_id: int) -> discord.TextChannel | None:
-    guild = bot.get_guild(guild_id)
-    if not guild:
-        return None
-    return guild.get_channel(HR_CHANNEL_ID) or next(
-        (c for c in guild.text_channels if any(n in _norm(c.name) for n in HR_CHANNEL_NAMES)), None
-    )
-
-
 async def _answer(interaction: discord.Interaction, alert_id: int, coming: bool) -> None:
     _acked.setdefault(alert_id, set()).add(interaction.user.id)
     state = _alerts.get(alert_id)
-    if state:
-        state.answers[interaction.user.id] = coming
-        state.names.setdefault(interaction.user.id, interaction.user.display_name)
-    headline = "✅ On your way" if coming else "❌ Can't come"
     embed = discord.Embed(
-        title=headline,
-        description=("Reminders stopped. See you in the raid." if coming else "Noted. Reminders stopped."),
+        title="✅ On your way" if coming else "❌ Can't come",
+        description="Reminders stopped. See you in the raid." if coming else "Noted. Reminders stopped.",
         color=0x16A34A if coming else 0x6B7280,
     )
-    if state:
-        embed.add_field(name="Right now", value=state.summary(), inline=False)
     view = _link_view(state.code if state and coming else None)
     await interaction.response.edit_message(embed=embed, view=view)
-    guild_id = state.guild_id if state else config.MERIT_HOME_GUILD_ID
-    channel = _find_hr_channel(interaction.client, guild_id)
-    if channel:
-        verb = "is **coming** to the raid" if coming else "**can't come** to the raid"
-        text = f"{'✅' if coming else '❌'} **{interaction.user.display_name}** {verb}."
-        if state:
-            text += "\n" + state.summary()
-        try:
-            await channel.send(text, allowed_mentions=discord.AllowedMentions.none())
-        except discord.HTTPException as e:
-            logger.warning(f"Couldn't post raid answer in HR chat: {e}")
 
 
 class AckButton(discord.ui.DynamicItem[discord.ui.Button], template=r"raidack:(?P<id>\d+)"):
@@ -277,7 +234,7 @@ async def start_raid_alert(guild: discord.Guild, by: discord.abc.User, note: str
     spam_ids = {m.id for m in spam}
     single = [m for m in members_with_role(guild, RAID_ROLE) if m.id not in spam_ids]
 
-    _alerts[alert_id] = _Alert(guild.id, mode, code, spam)
+    _alerts[alert_id] = _Alert(code)
     while len(_alerts) > 5:
         _alerts.pop(next(iter(_alerts)))
 
