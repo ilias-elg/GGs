@@ -32,6 +32,7 @@ GUARD_ROLE = "guarddm"
 ROBLOX_PLACE_ID = 79669834155516
 RAID_CHANNEL_URL = "https://discord.com/channels/1528551123240095854/1554196255876452392"
 DEPLOYMENT_CHANNEL_ID = 1554196255876452392
+HR_CHANNEL_ID = 1528555314998149231
 HR_CHANNEL_NAMES = ("high-rank", "highrank")
 
 _CODE_RE = re.compile(r"^[A-Za-z0-9_\-]{3,64}$")
@@ -149,7 +150,9 @@ def _find_hr_channel(bot: discord.Client, guild_id: int) -> discord.TextChannel 
     guild = bot.get_guild(guild_id)
     if not guild:
         return None
-    return next((c for c in guild.text_channels if any(n in _norm(c.name) for n in HR_CHANNEL_NAMES)), None)
+    return guild.get_channel(HR_CHANNEL_ID) or next(
+        (c for c in guild.text_channels if any(n in _norm(c.name) for n in HR_CHANNEL_NAMES)), None
+    )
 
 
 async def _answer(interaction: discord.Interaction, alert_id: int, coming: bool) -> None:
