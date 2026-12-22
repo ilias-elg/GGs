@@ -277,8 +277,9 @@ async def start_raid_alert(guild: discord.Guild, by: discord.abc.User, note: str
     while len(_alerts) > 5:
         _alerts.pop(next(iter(_alerts)))
 
+    # The deployment post goes out at the same moment as the DMs, not before them.
     if code and mode == "raided":
-        await post_deployment_link(guild, code)
+        asyncio.create_task(post_deployment_link(guild, code))
 
     channel_url = RAID_CHANNEL_URL if mode == "raiding" else None
     sent = await asyncio.gather(*(
