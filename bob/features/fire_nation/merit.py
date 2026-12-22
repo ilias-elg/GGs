@@ -198,6 +198,18 @@ async def ensure_merit_tables() -> None:
                 done_at timestamp with time zone DEFAULT now() NOT NULL
             )
         """)
+        # Roasts waiting for their delay or part-way through, so a restart carries on instead of dropping them.
+        await db.execute("""
+            CREATE TABLE IF NOT EXISTS raid_roast_queue (
+                raid_id text PRIMARY KEY NOT NULL,
+                due_at timestamp with time zone NOT NULL,
+                state text DEFAULT 'pending' NOT NULL,
+                detail text DEFAULT '' NOT NULL,
+                sent text DEFAULT '' NOT NULL,
+                created_at timestamp with time zone DEFAULT now() NOT NULL,
+                updated_at timestamp with time zone DEFAULT now() NOT NULL
+            )
+        """)
         await db.execute("""
             CREATE TABLE IF NOT EXISTS raid_player_notes (
                 roblox_name text PRIMARY KEY NOT NULL,

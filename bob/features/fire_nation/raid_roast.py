@@ -12,10 +12,10 @@ raid itself and each player's whole raid history — never on guesses.
   roasted for what they did in the raid, never for who they are (ROAST_RULES).
 - Messages are written one at a time by the AI from that player's numbers, what
   Bob last said to them and what he has already said in this run, so they don't
-  repeat. If the AI can't write one, that player is skipped: nothing canned.
+  repeat. If the AI can't write one after three tries, that player is skipped (nothing canned) and the Owner is told.
 - The gap between pings is a few minutes, shorter when the channel is busy and
   longer when it is dead. He holds off while he is mid-conversation there.
-- Each raid is roasted at most once. A restart during the run drops the rest.
+- Each raid is roasted at most once. The wait and progress are kept in the database, so a restart carries on where it left off. If nothing could be posted, the Owner is told why.
 """
 
 import asyncio
@@ -264,14 +264,44 @@ async def _remember(name: str, kind: str, text: str) -> None:
         )
 
 
-async def _claim(raid_id: str) -> bool:
-    """True the first time a raid is claimed, so one raid is never roasted twice."""
+async def _enqueue(raid_id: str, delay: float) -> bool:
+    """Records that this raid is to be roasted, so a restart picks it up. False if it was already queued or done."""
     pool = await merit.get_pool()
     async with pool.acquire() as db:
+        if await db.fetchval("SELECT 1 FROM raid_roast_done WHERE raid_id = $1", raid_id):
+            return False
         row = await db.fetchrow(
-            "INSERT INTO raid_roast_done (raid_id) VALUES ($1) ON CONFLICT DO NOTHING RETURNING raid_id", raid_id
+            "INSERT INTO raid_roast_queue (raid_id, due_at) VALUES ($1, now() + make_interval(secs => $2)) "
+            "ON CONFLICT DO NOTHING RETURNING raid_id",
+            raid_id, float(delay),
         )
     return row is not None
+
+
+async def _set_state(raid_id: str, state: str, detail: str = "") -> None:
+    pool = await merit.get_pool()
+    async with pool.acquire() as db:
+        await db.execute(
+            "UPDATE raid_roast_queue SET state = $2, detail = $3, updated_at = now() WHERE raid_id = $1",
+            raid_id, state, detail[:500],
+        )
+        if state == "done":
+            await db.execute("INSERT INTO raid_roast_done (raid_id) VALUES ($1) ON CONFLICT DO NOTHING", raid_id)
+
+
+async def _mark_sent(raid_id: str, name: str) -> None:
+    pool = await merit.get_pool()
+    async with pool.acquire() as db:
+        await db.execute(
+            "UPDATE raid_roast_queue SET sent = sent || $2 || E'\\n' WHERE raid_id = $1", raid_id, name.lower()
+        )
+
+
+async def _already_sent(raid_id: str) -> set[str]:
+    pool = await merit.get_pool()
+    async with pool.acquire() as db:
+        text = await db.fetchval("SELECT sent FROM raid_roast_queue WHERE raid_id = $1", raid_id)
+    return {n for n in (text or "").split("\n") if n}
 
 
 # ─── Writing the lines ────────────────────────────────────────────────────────
@@ -317,12 +347,18 @@ def _prompt(kind: str, line: Line, raid: dict, table: dict[str, Career], notes: 
 
 
 async def _write(ai, kind: str, line: Line, raid: dict, table: dict, notes: dict | None, said: list[str], who: str) -> str | None:
-    try:
-        text = await ai.simple_complete(
-            system=_SYSTEM + roast.used_lines_block(), user=_prompt(kind, line, raid, table, notes, said, who), max_tokens=200, temperature=0.95
-        )
-    except Exception as e:
-        logger.info(f"Raid roast line for {line.name} skipped: {e}")
+    text = None
+    for attempt in range(3):
+        try:
+            text = await ai.simple_complete(
+                system=_SYSTEM + roast.used_lines_block(), user=_prompt(kind, line, raid, table, notes, said, who),
+                max_tokens=200, temperature=0.95,
+            )
+            break
+        except Exception as e:
+            logger.warning(f"Raid roast line for {line.name} failed (try {attempt + 1}/3): {e}")
+            await asyncio.sleep(20 * (attempt + 1))
+    if text is None:
         return None
     text = roast.clean_reply(text)
     if not text:
@@ -372,34 +408,62 @@ async def _wait_for_quiet(channel_id: int) -> None:
         await asyncio.sleep(30)
 
 
-async def run(bot: discord.Client, raid: dict, feed: dict) -> None:
-    raid_id = str(raid["id"])
+async def _tell_owner(bot: discord.Client, raid_id: str, why: str) -> None:
+    """A roast run that did not post anything says why, to the Owner, instead of failing silently."""
+    logger.warning(f"Raid roasts for {raid_id}: {why}")
     try:
-        await asyncio.sleep(max(0, config.RAID_ROAST_DELAY_SECONDS))
+        from bob.owner_alerts import report_error
+
+        await report_error(bot, RuntimeError(why), what=f"after-raid roasts for raid {raid_id}")
+    except Exception:
+        pass
+
+
+async def run(bot: discord.Client, raid: dict, feed: dict, delay: float | None = None, force: bool = False) -> None:
+    """
+    Roasts one raid: waits out `delay` (default: what is left of the configured wait), then pings
+    the players one at a time. `force` ignores the age limit and re-sends to players not yet pinged.
+    """
+    raid_id = str(raid["id"])
+    posted = 0
+    try:
+        wait = config.RAID_ROAST_DELAY_SECONDS if delay is None else delay
+        await asyncio.sleep(max(0, wait))
+        await _set_state(raid_id, "running")
         guild = bot.get_guild(config.MERIT_HOME_GUILD_ID)
         channel = find_channel(guild) if guild else None
         if guild is None or channel is None:
-            logger.warning("Raid roasts: no military general channel found (set RAID_ROAST_CHANNEL_ID).")
+            await _set_state(raid_id, "failed", "no military general channel")
+            await _tell_owner(bot, raid_id, "I can't find the military general channel to post in. Set RAID_ROAST_CHANNEL_ID.")
             return
-        if not await _claim(raid_id):
+        perms = channel.permissions_for(guild.me)
+        if not (perms.view_channel and perms.send_messages):
+            await _set_state(raid_id, "failed", "no permission in channel")
+            await _tell_owner(bot, raid_id, f"I can't send messages in #{channel.name} (missing View Channel or Send Messages).")
             return
 
         lines = _fire_lines(raid, feed)
         table = careers(feed, exclude_raid_id=raid_id)
         order = pick_targets(lines, table)
         if not order:
+            await _set_state(raid_id, "done", f"nobody to call out ({len(lines)} Fire players listed)")
+            logger.info(f"Raid roasts for {raid_id}: nobody to call out ({len(lines)} Fire players listed).")
             return
         if not guild.chunked:
             await guild.chunk()
         matched, _ = website_raids.match_members(guild, [l.name for _, l in order], await website_raids.get_links())
         notes = await _notes([l.name for _, l in order])
+        already = await _already_sent(raid_id)
 
         from bob.app import get_manager
         ai = get_manager().ai
 
         said: list[str] = []
         first = True
+        skipped_ai = 0
         for kind, line in order:
+            if line.name.lower() in already:
+                continue
             member = matched.get(line.name)
             if kind == "roast" and member and member.id in config.OWNER_USER_IDS:
                 continue  # the Owner is never roasted
@@ -409,6 +473,7 @@ async def run(bot: discord.Client, raid: dict, feed: dict) -> None:
             who = f"{line.name}" + (f" (Discord: {member.display_name})" if member else "")
             text = await _write(ai, kind, line, raid, table, notes.get(line.name.lower()), said, who)
             if not text:
+                skipped_ai += 1
                 continue
             first = False
             ping = member.mention if member else f"**{line.name}**"
@@ -420,12 +485,31 @@ async def run(bot: discord.Client, raid: dict, feed: dict) -> None:
             except discord.HTTPException as e:
                 logger.warning(f"Raid roast message failed: {e}")
                 continue
+            posted += 1
             said.append(text)
+            await _mark_sent(raid_id, line.name)
             await _remember(line.name, kind, text)
+        if posted == 0 and not already:
+            await _set_state(raid_id, "failed", f"nothing posted; {skipped_ai} line(s) the AI could not write")
+            await _tell_owner(
+                bot, raid_id,
+                f"I had {len(order)} player(s) to call out but posted nothing: the AI failed to write {skipped_ai} line(s). "
+                "Check the AI provider (Gemini/Groq) in the logs.",
+            )
+        else:
+            await _set_state(raid_id, "done", f"{posted} posted")
+            logger.info(f"Raid roasts for {raid_id}: {posted} message(s) posted in #{channel.name}.")
     except asyncio.CancelledError:
         raise
     except Exception as e:
         logger.error(f"Raid roasts for {raid_id} failed: {e}", exc_info=True)
+        try:
+            await _set_state(raid_id, "failed", f"{type(e).__name__}: {e}")
+        except Exception:
+            pass
+        from bob.owner_alerts import report_error
+
+        await report_error(bot, e, what=f"after-raid roasts for raid {raid_id}")
     finally:
         _scheduled.discard(raid_id)
 
@@ -439,4 +523,96 @@ def schedule(bot: discord.Client, raid: dict, feed: dict) -> None:
     if not raid_id or raid_id in _scheduled or (stamp and time.time() - stamp > MAX_RAID_AGE_SECONDS):
         return
     _scheduled.add(raid_id)
-    asyncio.create_task(run(bot, raid, feed))
+    asyncio.create_task(_enqueue_and_run(bot, raid, feed))
+
+
+async def _enqueue_and_run(bot: discord.Client, raid: dict, feed: dict) -> None:
+    raid_id = str(raid["id"])
+    try:
+        fresh = await _enqueue(raid_id, config.RAID_ROAST_DELAY_SECONDS)
+    except Exception as e:
+        logger.error(f"Raid roasts for {raid_id} could not be queued: {e}", exc_info=True)
+        _scheduled.discard(raid_id)
+        return
+    if not fresh:
+        _scheduled.discard(raid_id)
+        return
+    logger.info(f"Raid roasts for {raid_id} queued for {config.RAID_ROAST_DELAY_SECONDS // 60} min from now.")
+    await run(bot, raid, feed)
+
+
+async def resume(bot: discord.Client) -> None:
+    """After a restart: carries on with raids that were waiting or part-way through, so a restart never drops them."""
+    if not config.RAID_ROASTS_ENABLED:
+        return
+    pool = await merit.get_pool()
+    async with pool.acquire() as db:
+        rows = await db.fetch(
+            "SELECT raid_id, EXTRACT(EPOCH FROM (due_at - now())) AS left_s FROM raid_roast_queue "
+            "WHERE state IN ('pending', 'running') AND created_at > now() - make_interval(secs => $1)",
+            float(MAX_RAID_AGE_SECONDS),
+        )
+    if not rows:
+        return
+    feed = await website_raids.fetch_feed()
+    if not feed:
+        logger.warning("Raid roasts: couldn't read the raid feed to resume waiting roasts.")
+        return
+    by_id = {str(r.get("id")): r for r in feed.get("raids") or [] if isinstance(r, dict)}
+    for row in rows:
+        raid = by_id.get(row["raid_id"])
+        if raid is None or row["raid_id"] in _scheduled:
+            continue
+        _scheduled.add(row["raid_id"])
+        logger.info(f"Raid roasts for {row['raid_id']} resumed after a restart.")
+        asyncio.create_task(run(bot, raid, feed, delay=max(0.0, float(row["left_s"] or 0))))
+
+
+async def preview(bot: discord.Client) -> tuple[str, dict | None, dict | None]:
+    """For /raidroast: what the feature would do right now, and the latest Fire raid to do it on."""
+    problems = []
+    if not config.RAID_ROASTS_ENABLED:
+        problems.append("RAID_ROASTS_ENABLED is off")
+    guild = bot.get_guild(config.MERIT_HOME_GUILD_ID)
+    channel = find_channel(guild) if guild else None
+    if guild is None:
+        problems.append("I'm not in the home server (MERIT_HOME_GUILD_ID)")
+    elif channel is None:
+        problems.append("no military general channel found (set RAID_ROAST_CHANNEL_ID)")
+    elif not (channel.permissions_for(guild.me).send_messages):
+        problems.append(f"I can't send messages in #{channel.name}")
+    feed = await website_raids.fetch_feed()
+    if not feed:
+        problems.append(f"can't read the raid feed ({website_raids.last_problem or 'no answer'})")
+        return "; ".join(problems), None, None
+    fire = sorted(
+        (r for r in feed.get("raids") or [] if isinstance(r, dict) and website_raids.fire_side(r) and not r.get("practice")),
+        key=lambda r: str(r.get("createdAt", "")),
+    )
+    if not fire:
+        problems.append("the feed has no Fire raids")
+        return "; ".join(problems), feed, None
+    raid = fire[-1]
+    lines = _fire_lines(raid, feed)
+    order = pick_targets(lines, careers(feed, exclude_raid_id=str(raid["id"])))
+    where = f"#{channel.name}" if channel else "no channel"
+    summary = (
+        f"Latest Fire raid: {website_raids._title(raid)} ({len(lines)} Fire players). "
+        f"Would call out {len(order)}: " + (", ".join(f"{k} {l.name}" for k, l in order) or "nobody") + f". Channel: {where}."
+    )
+    if problems:
+        summary += " PROBLEMS: " + "; ".join(problems) + "."
+    return summary, feed, raid
+
+
+async def run_now(bot: discord.Client, feed: dict, raid: dict) -> None:
+    """Roasts a raid immediately (for /raidroast now), even if it was done or queued before."""
+    raid_id = str(raid["id"])
+    pool = await merit.get_pool()
+    async with pool.acquire() as db:
+        await db.execute(
+            "INSERT INTO raid_roast_queue (raid_id, due_at, state) VALUES ($1, now(), 'pending') "
+            "ON CONFLICT (raid_id) DO UPDATE SET state = 'pending', sent = '', due_at = now()", raid_id,
+        )
+    _scheduled.add(raid_id)
+    await run(bot, raid, feed, delay=0, force=True)

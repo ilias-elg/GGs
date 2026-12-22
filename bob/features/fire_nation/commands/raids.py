@@ -10,7 +10,8 @@ from discord.ext import commands, tasks
 import config
 
 from .. import merit, website_raids
-from ..ranks import get_rank, rank_at_least
+from .. import raid_roast
+from ..ranks import can_manage, get_rank, rank_at_least
 from .base import FireNationCog
 
 logger = logging.getLogger("discord")
@@ -29,9 +30,18 @@ class RaidResultsCommands(FireNationCog):
 
     async def cog_load(self) -> None:
         self.bot.add_dynamic_items(website_raids.WebsiteRaidButton)
+        self._resume_task = asyncio.create_task(self._resume_roasts())
         if config.RAID_RESULTS_API_URL and config.RAID_RESULTS_POLL_SECONDS > 0:
             self.fallback_check.change_interval(seconds=max(600, config.RAID_RESULTS_POLL_SECONDS))
             self.fallback_check.start()
+
+    async def _resume_roasts(self) -> None:
+        """After a restart, carry on with after-raid roasts that were waiting or half done."""
+        try:
+            await self.bot.wait_until_ready()
+            await raid_roast.resume(self.bot)
+        except Exception as e:
+            logger.error(f"Resuming after-raid roasts failed: {e}", exc_info=True)
 
     async def cog_unload(self) -> None:
         self.fallback_check.cancel()
@@ -101,6 +111,32 @@ class RaidResultsCommands(FireNationCog):
             if website_raids.last_summary:
                 content += f"\n{website_raids.last_summary}"
         await interaction.edit_original_response(content=content)
+
+    # ── /raidroast ───────────────────────────────────────────────────────────
+
+    @app_commands.command(
+        name="raidroast",
+        description="Check or run the after-raid roasts on the latest Fire raid. Owner and Fire Lord only.",
+    )
+    @app_commands.describe(action="check: say what would happen and what is wrong. now: run it on the latest raid right away.")
+    @app_commands.choices(action=[
+        app_commands.Choice(name="check", value="check"),
+        app_commands.Choice(name="now", value="now"),
+    ])
+    @app_commands.guild_only()
+    async def raidroast(self, interaction: discord.Interaction, action: app_commands.Choice[str]) -> None:
+        if not can_manage(interaction.user):
+            await interaction.response.send_message("Only the Owner and the Fire Lord can run the raid roasts.", ephemeral=True)
+            return
+        await interaction.response.defer(ephemeral=True)
+        summary, feed, raid = await raid_roast.preview(self.bot)
+        if action.value == "check" or raid is None or "PROBLEMS" in summary:
+            await interaction.edit_original_response(content=summary[:1900])
+            return
+        asyncio.create_task(raid_roast.run_now(self.bot, feed, raid))
+        await interaction.edit_original_response(
+            content=summary[:1700] + "\nStarted now: the pings come a few minutes apart in the military general channel."
+        )
 
     # ── /robloxlink ──────────────────────────────────────────────────────────
 
