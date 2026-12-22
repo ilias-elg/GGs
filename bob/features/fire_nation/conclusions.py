@@ -20,7 +20,7 @@ import discord
 
 import config
 
-from . import merit
+from . import divisions, merit
 from .ranks import get_rank
 
 logger = logging.getLogger("discord")
@@ -272,7 +272,9 @@ async def build_plan(bot: discord.Client, message: discord.Message) -> Plan | No
     )
 
 
-def _card(plan: Plan, message: discord.Message, heading: str, color: int) -> discord.Embed:
+def _card(
+    plan: Plan, message: discord.Message, heading: str, color: int
+) -> tuple[discord.Embed, list[discord.File]]:
     totals: dict[int, float] = {}
     members: dict[int, discord.Member] = {}
     for member, amount in plan.awards:
@@ -286,11 +288,13 @@ def _card(plan: Plan, message: discord.Message, heading: str, color: int) -> dis
         for i in order
     ]
     grand_total = sum(totals.values())
-    embed = merit._audit_embed(
+    embed, files = merit._audit_embed(
         heading,
-        f"**{plan.title}**\n**{len(totals)}** member{'' if len(totals) == 1 else 's'} · "
-        f"**{merit.fmt_amount(grand_total)}** merit{merit.plural(grand_total)} in total",
+        f"### {merit.fmt_amount(grand_total)} merit{merit.plural(grand_total)} · "
+        f"{len(totals)} member{'' if len(totals) == 1 else 's'}\n{plan.title}",
         color,
+        divisions.division_of(message.guild, message.channel),
+        message.guild,
     )
     for index, chunk in enumerate(merit._chunk_lines(lines)[:20]):
         embed.add_field(name="Recipients" if index == 0 else "​", value=chunk, inline=False)
@@ -302,7 +306,7 @@ def _card(plan: Plan, message: discord.Message, heading: str, color: int) -> dis
     if notes:
         embed.add_field(name="Skipped", value=" · ".join(notes), inline=False)
     embed.add_field(name="Proof", value=f"[Open the message]({message.jump_url})", inline=True)
-    return embed
+    return embed, files
 
 
 class ConclusionButton(
@@ -323,12 +327,17 @@ class ConclusionButton(
     async def from_custom_id(cls, interaction: discord.Interaction, item: discord.ui.Button, match: re.Match):
         return cls(match["action"], int(match["channel"]), int(match["message"]))
 
-    async def _close(self, interaction: discord.Interaction, note: str, embed: discord.Embed | None = None) -> None:
+    async def _close(
+        self, interaction: discord.Interaction, note: str, card: tuple[discord.Embed, list[discord.File]] | None = None
+    ) -> None:
         """Ends the card: no more buttons, and a line saying how it ended."""
-        embed = embed or (interaction.message.embeds[0] if interaction.message.embeds else None)
+        embed, files = card or (interaction.message.embeds[0] if interaction.message.embeds else None, [])
         if embed:
             embed.add_field(name="Outcome", value=note, inline=False)
-            await interaction.edit_original_response(embed=embed, view=None)
+            if files:
+                await interaction.edit_original_response(embed=embed, view=None, attachments=files)
+            else:
+                await interaction.edit_original_response(embed=embed, view=None)
         else:
             await interaction.edit_original_response(content=note, view=None)
 
@@ -392,8 +401,7 @@ async def handle_message(bot: discord.Client, message: discord.Message) -> None:
     view.add_item(ConclusionButton("approve", message.channel.id, message.id))
     view.add_item(ConclusionButton("reject", message.channel.id, message.id))
     try:
-        await channel.send(
-            embed=_card(plan, message, f"{plan.label} conclusion — awaiting approval", config.FIRE_RED), view=view
-        )
+        embed, files = _card(plan, message, f"{plan.label} conclusion — awaiting approval", config.FIRE_RED)
+        await channel.send(embed=embed, files=files, view=view)
     except discord.HTTPException as e:
         logger.error(f"Conclusion approval card send failed: {e}")
