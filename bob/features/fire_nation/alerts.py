@@ -238,6 +238,20 @@ async def _spam(alert_id: int, guild: discord.Guild, by: str, note: str | None, 
         _acked.pop(alert_id, None)
 
 
+async def post_deployment_link(guild: discord.Guild, code: str) -> bool:
+    """Posts just the join link in the deployment channel. False when there is no such channel or the post failed."""
+    channel = next((c for c in guild.text_channels if "deploy" in _norm(c.name)), None)
+    if not channel:
+        logger.warning("Raid alert: no deployment channel found to post the join link in")
+        return False
+    try:
+        await channel.send(ps_link(code))
+        return True
+    except discord.HTTPException as e:
+        logger.warning(f"Raid alert: couldn't post the join link in {channel.name}: {e}")
+        return False
+
+
 async def start_raid_alert(guild: discord.Guild, by: discord.abc.User, note: str | None,
                            mode: str = "raided", code: str | None = None) -> tuple[int, int, int]:
     """Sends the alert. mode is "raided" (we are being raided) or "raiding" (we are about to raid).
@@ -256,6 +270,9 @@ async def start_raid_alert(guild: discord.Guild, by: discord.abc.User, note: str
     _alerts[alert_id] = _Alert(guild.id, mode, code, spam)
     while len(_alerts) > 5:
         _alerts.pop(next(iter(_alerts)))
+
+    if code and mode == "raided":
+        await post_deployment_link(guild, code)
 
     channel_url = RAID_CHANNEL_URL if mode == "raiding" else None
     sent = await asyncio.gather(*(
