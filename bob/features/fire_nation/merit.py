@@ -613,13 +613,13 @@ async def audit_award(
 
     try:
         await channel.send(embed=embed)
-        # Ping @everyone when a Bonus of more than 3 is awarded — flags it for owner review
+        # Flag a Bonus of more than 3 for owner review (no @everyone ping)
         largest = max(totals.values())
         if merit_type == "Bonus" and largest > 3:
             await channel.send(
-                f"@everyone — **{discord.utils.escape_markdown(str(actor))}** has awarded a "
+                f"**{discord.utils.escape_markdown(str(actor))}** has awarded a "
                 f"**+{fmt_amount(largest)} Bonus**. Owner review requested.",
-                allowed_mentions=discord.AllowedMentions(everyone=True),
+                allowed_mentions=discord.AllowedMentions.none(),
             )
     except discord.HTTPException as e:
         logger.error(f"Merit award audit log send failed: {e}")
