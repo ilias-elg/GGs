@@ -14,6 +14,7 @@ before approval is what gets counted.
 import asyncio
 import logging
 import re
+import unicodedata
 from dataclasses import dataclass
 
 import discord
@@ -77,6 +78,17 @@ _LOG_LABEL_RE = re.compile(rf"\b(?:{_TRAINING_LABELS}|{_SPECTATOR_LABELS})\b", r
 
 
 _MTR_SERVER = re.compile(r"\bMTR\b", re.IGNORECASE)
+_PLURAL_PAREN = re.compile(r"(?<=[A-Za-z])\((s|es)\)", re.IGNORECASE)
+
+
+def _plain(text: str) -> str:
+    """Fancy-font letters (𝐭𝐫𝐚𝐢𝐧𝐢𝐧𝐠𝐬, ｔｒａｉｎｉｎｇｓ) folded to plain ones, lowercased."""
+    return unicodedata.normalize("NFKC", text or "").lower()
+
+
+def clean_post(content: str) -> str:
+    """"Spectator(s):" and "Attendee(s):" read as "Spectators:" and "Attendees:"."""
+    return _PLURAL_PAREN.sub(lambda m: m.group(1), content)
 
 
 def log_label(channel) -> str | None:
@@ -93,8 +105,8 @@ def log_label(channel) -> str | None:
     guild = getattr(channel, "guild", None)
     if (
         guild is not None
-        and _MTR_SERVER.search(guild.name or "")
-        and "trainings" in (getattr(channel, "name", "") or "").lower()
+        and _MTR_SERVER.search(_plain(guild.name))
+        and "trainings" in _plain(getattr(channel, "name", ""))
     ):
         return "Training"
     return None
@@ -105,6 +117,7 @@ def read_log_post(content: str, channel):
     label = log_label(channel)
     if label is None:
         return None
+    content = clean_post(content)
     # Chatter in these channels is ignored unless it uses the log format.
     if not any(_LABEL_FOUND(m) for m in _LABEL.finditer(content)):
         return None
@@ -233,7 +246,7 @@ async def build_plan(bot: discord.Client, message: discord.Message) -> Plan | No
         return None
     merit_type, label, counted, title_text = title
     host = message.author
-    content, participant_ids, spectator_ids = split_counted(message.content, counted)
+    content, participant_ids, spectator_ids = split_counted(clean_post(message.content), counted)
     # The host is credited as the host, even if they also wrote themselves under Spectators.
     spectator_ids = [i for i in spectator_ids if i != host.id]
 
@@ -390,9 +403,16 @@ class ConclusionButton(
 async def handle_message(bot: discord.Client, message: discord.Message) -> None:
     """Posts an approval card for a conclusion written in a watched channel."""
     if message.channel.id not in config.MERIT_CONCLUSION_CHANNEL_IDS and log_label(message.channel) is None:
+        guild = message.guild
+        if guild and "mtr" in _plain(guild.name) and _LOG_LABEL_RE.search(clean_post(message.content)):
+            logger.warning(
+                f"Merit log: post in MTR channel '{message.channel.name}' ({message.channel.id}) "
+                f"not counted — the channel isn't recognised as the trainings channel."
+            )
         return
     plan = await build_plan(bot, message)
     if plan is None or not plan.awards:
+        logger.info(f"Merit log: nothing to count in {message.jump_url} (plan={'none' if plan is None else 'empty'})")
         return
     channel = await merit._fetch_log_channel(bot)
     if channel is None:
