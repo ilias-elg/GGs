@@ -78,3 +78,27 @@ def big_embed(
     files.append(logo_file(key))
     embed.set_footer(text=footer or "FIRE NATION • OWNER AUDIT CHANNEL")
     return embed, files
+
+
+async def close_card(
+    interaction: discord.Interaction, note: str, card: tuple[discord.Embed, list[discord.File]] | None = None
+) -> None:
+    """
+    Ends an approval card: no more buttons, plus a line saying how it ended.
+    A card closed without a new one keeps its logo file attached and points the
+    embed back at it — otherwise Discord also shows the file as a big image.
+    """
+    if card:
+        embed, files = card
+        attachments = files
+    else:
+        embed = interaction.message.embeds[0] if interaction.message.embeds else None
+        kept = list(interaction.message.attachments)
+        if embed and kept:
+            embed.set_thumbnail(url=f"attachment://{kept[0].filename}")
+        attachments = kept
+    if embed:
+        embed.add_field(name="Outcome", value=note, inline=False)
+        await interaction.edit_original_response(embed=embed, view=None, attachments=attachments)
+    else:
+        await interaction.edit_original_response(content=note, view=None)

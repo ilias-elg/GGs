@@ -30,7 +30,7 @@ import httpx
 
 import config
 
-from . import merit
+from . import divisions, merit
 from .ranks import get_rank
 
 logger = logging.getLogger("discord")
@@ -323,15 +323,7 @@ class WebsiteRaidButton(
     async def _close(
         self, interaction: discord.Interaction, note: str, card: tuple[discord.Embed, list[discord.File]] | None = None
     ) -> None:
-        embed, files = card or (interaction.message.embeds[0] if interaction.message.embeds else None, [])
-        if embed:
-            embed.add_field(name="Outcome", value=note, inline=False)
-            if files:
-                await interaction.edit_original_response(embed=embed, view=None, attachments=files)
-            else:
-                await interaction.edit_original_response(embed=embed, view=None)
-        else:
-            await interaction.edit_original_response(content=note, view=None)
+        await divisions.close_card(interaction, note, card)
 
     async def callback(self, interaction: discord.Interaction) -> None:
         actor = interaction.user
