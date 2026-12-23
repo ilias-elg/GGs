@@ -70,7 +70,7 @@ _TYPE_KEYWORDS = (
 # A bold or underlined heading counts as a label with or without its colon
 # ("**Spectators**", "__FFA__").
 _LABEL = re.compile(
-    r"(?P<mark>\*\*|__)\s*(?P<bold>[A-Za-z][A-Za-z -]{0,30}?)\s*:?\s*(?P=mark):?"
+    r"(?P<mark>\*\*|__)\s*(?P<bold>[A-Za-z][A-Za-z -]{0,30}?)\s*(?:(?::\s*(?P=mark)?:?)|(?P=mark):?)"
     r"|(?<![\w<:@/*])(?P<plain>[A-Za-z][A-Za-z -]{0,30}):(?!\d|//)"
 )
 
