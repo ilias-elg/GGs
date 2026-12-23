@@ -124,6 +124,7 @@ class MeritCommands(FireNationCog):
 
     async def cog_load(self) -> None:
         self.prune_departed.start()
+        self.catch_up_trainings.start()
         self.bot.add_dynamic_items(conclusions.ConclusionButton)
 
     async def cog_unload(self) -> None:
@@ -138,6 +139,15 @@ class MeritCommands(FireNationCog):
                 await merit.audit_prune(self.bot, departed)
         except Exception as e:
             logger.error(f"Daily merit cleanup failed: {e}", exc_info=True)
+
+    @tasks.loop(count=1)
+    async def catch_up_trainings(self) -> None:
+        """Once per start: count the latest training post if it never got a card."""
+        await conclusions.catch_up(self.bot)
+
+    @catch_up_trainings.before_loop
+    async def _before_catch_up(self) -> None:
+        await self.bot.wait_until_ready()
 
     @prune_departed.before_loop
     async def _before_prune(self) -> None:
