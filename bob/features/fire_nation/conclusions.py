@@ -16,6 +16,7 @@ import logging
 import re
 import unicodedata
 from dataclasses import dataclass
+from datetime import timedelta
 
 import discord
 
@@ -398,6 +399,47 @@ class ConclusionButton(
             f"Approved by {merit._who(actor)}",
             _card(plan, message, f"{plan.label} merits recorded", config.FIRE_ORANGE),
         )
+
+
+async def _card_exists(bot: discord.Client, message: discord.Message) -> bool:
+    """Whether the owner log channel already holds a card for this post (approved, rejected or still pending)."""
+    channel = await merit._fetch_log_channel(bot)
+    if channel is None:
+        return False
+    async for logged in channel.history(limit=200):
+        for embed in logged.embeds:
+            if any(message.jump_url in (field.value or "") for field in embed.fields):
+                return True
+    return False
+
+
+CATCH_UP_MAX_AGE = timedelta(days=3)
+
+
+async def catch_up(bot: discord.Client) -> None:
+    """
+    After a restart, reads back the most recent post in the training format in
+    each trainings channel and posts its approval card if it never got one —
+    so a post made while the bot was off, or before logging existed, still
+    counts. Restarting again doesn't repeat it: a post that already has a card
+    or was recorded is skipped.
+    """
+    for channel_id in config.MERIT_TRAINING_CHANNEL_IDS:
+        try:
+            channel = bot.get_channel(channel_id) or await bot.fetch_channel(channel_id)
+            async for message in channel.history(limit=50):
+                if message.author.bot or read_log_post(message.content, message.channel) is None:
+                    continue
+                if discord.utils.utcnow() - message.created_at > CATCH_UP_MAX_AGE:
+                    break
+                if await merit.proof_recorded(message.jump_url) or await _card_exists(bot, message):
+                    logger.info(f"Merit catch-up: {message.jump_url} already handled")
+                else:
+                    logger.info(f"Merit catch-up: posting a card for {message.jump_url}")
+                    await handle_message(bot, message)
+                break  # only the latest post in the format
+        except Exception as e:
+            logger.error(f"Merit catch-up failed for channel {channel_id}: {e}", exc_info=True)
 
 
 async def handle_message(bot: discord.Client, message: discord.Message) -> None:
