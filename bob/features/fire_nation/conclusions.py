@@ -344,16 +344,7 @@ class ConclusionButton(
     async def _close(
         self, interaction: discord.Interaction, note: str, card: tuple[discord.Embed, list[discord.File]] | None = None
     ) -> None:
-        """Ends the card: no more buttons, and a line saying how it ended."""
-        embed, files = card or (interaction.message.embeds[0] if interaction.message.embeds else None, [])
-        if embed:
-            embed.add_field(name="Outcome", value=note, inline=False)
-            if files:
-                await interaction.edit_original_response(embed=embed, view=None, attachments=files)
-            else:
-                await interaction.edit_original_response(embed=embed, view=None)
-        else:
-            await interaction.edit_original_response(content=note, view=None)
+        await divisions.close_card(interaction, note, card)
 
     async def callback(self, interaction: discord.Interaction) -> None:
         actor = interaction.user
@@ -427,17 +418,38 @@ async def catch_up(bot: discord.Client) -> None:
     for channel_id in config.MERIT_TRAINING_CHANNEL_IDS:
         try:
             channel = bot.get_channel(channel_id) or await bot.fetch_channel(channel_id)
+            seen = 0
             async for message in channel.history(limit=50):
-                if message.author.bot or read_log_post(message.content, message.channel) is None:
+                seen += 1
+                preview = " ".join(message.content.split())[:50]
+                where = f"{message.author} {message.created_at:%m-%d %H:%M} {message.jump_url}"
+                if message.author.bot:
+                    logger.info(f"Merit catch-up: skipped (bot author) {where}")
+                    continue
+                if read_log_post(message.content, message.channel) is None:
+                    if seen <= 8:
+                        logger.info(f"Merit catch-up: not in the training format: {where} '{preview}'")
                     continue
                 if discord.utils.utcnow() - message.created_at > CATCH_UP_MAX_AGE:
+                    logger.info(f"Merit catch-up: newest training post is older than 3 days, left alone: {where}")
                     break
-                if await merit.proof_recorded(message.jump_url) or await _card_exists(bot, message):
-                    logger.info(f"Merit catch-up: {message.jump_url} already handled")
+                # This is the newest post in the format: it is the one that counts. It is
+                # never swapped for an older one, whatever happens to it below.
+                if await merit.proof_recorded(message.jump_url):
+                    logger.info(f"Merit catch-up: newest training post already recorded: {where}")
+                elif await _card_exists(bot, message):
+                    logger.info(f"Merit catch-up: newest training post already has a card: {where}")
                 else:
-                    logger.info(f"Merit catch-up: posting a card for {message.jump_url}")
-                    await handle_message(bot, message)
-                break  # only the latest post in the format
+                    logger.info(f"Merit catch-up: posting a card for {where}")
+                    plan = await build_plan(bot, message)
+                    if plan is None or not plan.awards:
+                        logger.warning(
+                            f"Merit catch-up: no card — nobody to credit in {where} "
+                            f"(plan={'none' if plan is None else 'empty'})"
+                        )
+                    else:
+                        await handle_message(bot, message)
+                break
         except Exception as e:
             logger.error(f"Merit catch-up failed for channel {channel_id}: {e}", exc_info=True)
 
