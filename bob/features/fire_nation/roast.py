@@ -3,7 +3,7 @@ The roasting side of Bob: the rules every roast follows, and the "heckler"
 logic — what he does when someone he doesn't talk to insults him.
 
 The rules (ROAST_RULES) are one block of prompt text shared by the normal
-conversation, heckle replies and the after-raid roasts, so they can't drift
+conversation and heckle replies, so they can't drift
 apart.
 
 Heckles:
