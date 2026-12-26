@@ -45,7 +45,11 @@ def parse_ps_code(text: str | None) -> str | None:
     m = _LINK_CODE_RE.search(text)
     if m:
         return m.group(1)
-    return text if _CODE_RE.match(text) and any(c.isdigit() for c in text) else None
+    if _CODE_RE.match(text) and any(c.isdigit() for c in text):
+        return text
+    # "code: VGJV_4312", "ps VGJV_4312 come": a single word with an underscore and a digit.
+    found = [w for w in re.findall(r"[A-Za-z0-9_\-]+", text) if "_" in w and any(c.isdigit() for c in w) and 3 <= len(w) <= 64]
+    return found[0] if len(found) == 1 else None
 
 
 def ps_link(code: str) -> str:
@@ -181,7 +185,8 @@ async def _dm(member: discord.Member, **kwargs) -> bool:
         try:
             await member.send(**kwargs)
             return True
-        except (discord.Forbidden, discord.HTTPException):
+        except (discord.Forbidden, discord.HTTPException) as e:
+            logger.info(f"DM to {member} ({member.id}) failed: {e}")
             return False
 
 
@@ -252,7 +257,8 @@ async def start_raid_alert(guild: discord.Guild, by: discord.abc.User, note: str
     return sum(sent), len(spam), len(sent) - sum(sent)
 
 
-async def guard_alert(message: discord.Message) -> int:
+async def guard_alert(message: discord.Message) -> tuple[int, int]:
+    """DMs the GuardDm role. Returns (DMs sent, members it tried)."""
     members = [m for m in members_with_role(message.guild, GUARD_ROLE) if m.id != message.author.id]
     embed = discord.Embed(
         title="🛡️ GUARD CALL",
@@ -264,13 +270,13 @@ async def guard_alert(message: discord.Message) -> int:
     embed.add_field(name="Channel", value=message.channel.mention, inline=True)
     code = parse_ps_code(message.content)
     if code:
-        embed.description = "**Come guard now. Tap the button to join the private server.**"
+        embed.description = f"**Come guard now.**\n🎮 [Join the private server]({ps_link(code)})"
     view = discord.ui.View()
     if code:
         view.add_item(discord.ui.Button(label="Join private server", emoji="🎮", url=ps_link(code)))
     view.add_item(discord.ui.Button(label="Go to message", url=message.jump_url))
     results = await asyncio.gather(*(_dm(m, embed=embed, view=view) for m in members))
-    return sum(results)
+    return sum(results), len(members)
 
 
 VOICE_DELAY_SECONDS = 7 * 60

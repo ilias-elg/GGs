@@ -9,6 +9,7 @@ from discord.ext import commands
 import config
 
 from .. import alerts
+from bob.owner_alerts import report_error
 from ..ranks import has_access, rank_at_least
 from .base import FireNationCog
 
@@ -79,7 +80,14 @@ class AlertCommands(FireNationCog):
         if not alerts.is_guarding_channel(message.channel):
             return
         try:
-            count = await alerts.guard_alert(message)
-            logger.info(f"Guard call DM'd to {count} member(s)")
+            sent, tried = await alerts.guard_alert(message)
+            code = alerts.parse_ps_code(message.content)
+            logger.info(
+                f"Guard call from {message.author} ({'code ' + code if code else 'no code'}): DM'd {sent} of {tried} member(s)"
+            )
+            if tried == 0 or (code and sent == 0):
+                # Nobody got it. Tell the Owner why instead of failing silently.
+                reason = "no member has the GuardDm role" if tried == 0 else f"all {tried} DMs failed (closed DMs or blocked?)"
+                await report_error(self.bot, RuntimeError(reason), what="sending the guard call", message=message)
         except Exception as e:
             logger.error(f"Guard call failed: {e}", exc_info=True)
