@@ -248,10 +248,18 @@ class MeritCommands(FireNationCog):
         user="The member whose current merits to set.",
         total="The new current total — 0 clears it.",
         reason="Reason for the change.",
+        division="Set their total on a division leaderboard instead. Leave empty for the main total.",
+    )
+    @app_commands.choices(
+        division=[
+            app_commands.Choice(name="NF — Northern Fleet", value="nf"),
+            app_commands.Choice(name="EL — Eastern Legion", value="el"),
+        ],
     )
     async def setmerit(
         self, interaction: discord.Interaction, user: discord.Member,
         total: app_commands.Range[float, 0, merit.MAX_SET_TOTAL], reason: app_commands.Range[str, 1, 300],
+        division: str | None = None,
     ) -> None:
         await interaction.response.defer(ephemeral=True)
         actor = interaction.user
@@ -264,10 +272,18 @@ class MeritCommands(FireNationCog):
             reason = " ".join(reason.split())
             if not reason:
                 raise merit.MeritError("A reason is required.")
-            old, _ = await merit.set_member_total(interaction.guild.id, user, total, reason, actor)
-            await merit.audit_set(self.bot, user, old, round(total, 1), reason, actor)
+            guild_id = interaction.guild.id
+            if division:
+                guild_id = self._division_guild_id(division)
+                if not guild_id:
+                    raise merit.MeritError(f"The {division.upper()} server isn't set up yet ({BOARDS[division]}).")
+            old, _ = await merit.set_member_total(
+                guild_id, user, total, reason, actor, board_only=bool(division)
+            )
+            await merit.audit_set(self.bot, user, old, round(total, 1), reason, actor, division=division)
+            board = f"{division.upper()} leaderboard" if division else "current"
             await interaction.edit_original_response(content=(
-                f"Set {user}'s current merits from **{merit.fmt_amount(old)}** to "
+                f"Set {user}'s {board} merits from **{merit.fmt_amount(old)}** to "
                 f"**{merit.fmt_amount(total)}** — logged for owners."
             ))
         except merit.MeritError as e:

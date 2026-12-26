@@ -269,21 +269,26 @@ def assert_valid_total(total: float) -> None:
 
 
 async def set_member_total(
-    guild_id: int, target: discord.Member, new_total: float, reason: str, actor: discord.abc.User
+    guild_id: int, target: discord.Member, new_total: float, reason: str, actor: discord.abc.User,
+    board_only: bool = False,
 ) -> tuple[float, float]:
     """
     Sets a member's CURRENT total to new_total by recording the difference as
     ledger row(s), so history and the all-time total stay intact. Returns
     (old_total, delta). Differences over the column limit are split across rows.
+    With board_only, "total" means guild_id's own division board: only that
+    server's rows are counted, and the main board moves by the same difference.
     """
     new_total = round(new_total, 1)
     pool = await get_pool()
     async with pool.acquire() as db:
         async with db.transaction():
-            old = await db.fetchval(
-                f"SELECT COALESCE(SUM(amount), 0) FROM merit_awards WHERE member_id = $1 AND {_CURRENT}",
-                str(target.id),
-            )
+            query = f"SELECT COALESCE(SUM(amount), 0) FROM merit_awards WHERE member_id = $1 AND {_CURRENT}"
+            args = [str(target.id)]
+            if board_only:
+                query += " AND guild_id = $2"
+                args.append(str(guild_id))
+            old = await db.fetchval(query, *args)
             old = round(float(old), 1)
             delta = round(new_total - old, 1)
             remaining = abs(delta)
@@ -637,17 +642,18 @@ async def audit_removal(
 
 
 async def audit_set(
-    bot: discord.Client, target: discord.Member, old: float, new: float, reason: str, actor: discord.abc.User
+    bot: discord.Client, target: discord.Member, old: float, new: float, reason: str, actor: discord.abc.User,
+    division: str | None = None,
 ) -> None:
     channel = await _fetch_log_channel(bot)
     if not channel:
         return
     guild = getattr(target, "guild", None)
     embed, files = _audit_embed(
-        "Merit total set",
+        "Division merit total set" if division else "Merit total set",
         f"### {fmt_amount(old)} → {fmt_amount(new)}\n{_who(target)}",
         config.FIRE_RED,
-        divisions.division_of(guild),
+        division or divisions.division_of(guild),
         guild,
     )
     embed.add_field(name="Reason", value=reason[:1024], inline=False)
